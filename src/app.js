@@ -1,9 +1,10 @@
 import { loadConfig, saveConfig } from "./config.js";
 import { testSupabase } from "./supabase-client.js";
 import { joinLiveKit, fetchToken } from "./livekit-client.js";
+import { openCall } from "./call.js";
 import { registerPasskey, loginPasskey, listLocalCreds } from "./webauthn.js";
 import { company } from "./company.js";
-import { saveQuote, saveTicket, listMine, clearDevice } from "./db.js";
+import { saveQuote, saveTicket, listMine, clearDevice, deviceRecords } from "./db.js";
 
 const $ = (id) => document.getElementById(id);
 const log = (...a) => {
@@ -259,12 +260,14 @@ async function refreshTrack() {
   try {
     const { quotes, tickets } = await listMine(cfg);
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
-    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
+    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span>${q.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(q.id)}" data-ckind="q">📞 Join video call</button></div>` : ""}</div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
       const vh = Array.isArray(t.videos) ? t.videos.map(safeVideo).filter(Boolean).slice(0, 2).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ") : "";
-      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}</div>`;
+      const cj = t.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(t.id)}" data-ckind="t">📞 Join video call</button></div>` : "";
+      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}${cj}</div>`;
     }).join("") : "No tickets yet.";
+    heartbeatMyCalls(); // mark my processing records seen-now (dev sees live online)
   } catch (e) { log("track: " + (e.message || e)); }
 }
 
@@ -283,8 +286,8 @@ async function refreshProcess() {
     if (q.error) throw q.error;
     if (t.error) throw t.error;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
-    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
-    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
     if (qe) qe.textContent = msg;
@@ -775,20 +778,47 @@ async function boot() {
 
   on("supportJoinBtn", async () => {
     try {
+      if (!cfg.livekitUrl) { log("video: LiveKit URL not set — add it in Profile > Backend keys first."); return; }
       const roomName = ($("supportRoomInput")?.value || "support-lobby").trim() || "support-lobby";
       const identity = "client-" + Math.random().toString(36).slice(2, 8);
       log("requesting video token for " + roomName + " …");
       const token = await fetchToken(cfg.livekitTokenEndpoint, identity, roomName);
-      livekitSession = await joinLiveKit({ url: cfg.livekitUrl, token });
-      log("video: connected to " + roomName);
+      livekitSession = await joinLiveKit({ url: cfg.livekitUrl, token, tilesEl: $("supportVideoCtn") });
+      log("video: connected to " + roomName + " (camera + mic on)");
       const lv = $("supportLeaveBtn"); if (lv) lv.hidden = false;
+      const mb = $("supportMicBtn"); if (mb) { mb.hidden = false; mb.textContent = "🔊 Mic on"; }
+      const cb = $("supportCamBtn"); if (cb) { cb.hidden = false; cb.textContent = "📷 Cam on"; }
+      const jb = $("supportJoinBtn"); if (jb) jb.hidden = true;
     } catch (e) { log("video: " + (e.message || e)); }
   });
   on("supportLeaveBtn", async () => {
     try { await livekitSession?.leave(); } catch {}
     livekitSession = null;
     const lv = $("supportLeaveBtn"); if (lv) lv.hidden = true;
+    const mb = $("supportMicBtn"); if (mb) mb.hidden = true;
+    const cb = $("supportCamBtn"); if (cb) cb.hidden = true;
+    const jb = $("supportJoinBtn"); if (jb) jb.hidden = false;
     log("video: left.");
+  });
+  on("supportMicBtn", async () => {
+    try {
+      const p = livekitSession?.room?.localParticipant;
+      if (!p) return;
+      const enabled = !p.isMicrophoneEnabled;
+      await p.setMicrophoneEnabled(enabled);
+      const b = $("supportMicBtn"); if (b) b.textContent = enabled ? "🔊 Mic on" : "🔇 Muted";
+    } catch (e) { log("video: " + (e.message || e)); }
+  });
+  on("supportCamBtn", async () => {
+    try {
+      const p = livekitSession?.room?.localParticipant;
+      if (!p) return;
+      const enabled = !p.isCameraEnabled;
+      await p.setCameraEnabled(enabled);
+      const b = $("supportCamBtn"); if (b) b.textContent = enabled ? "📷 Cam on" : "📷 Cam off";
+      const tile0 = $("supportVideoCtn")?.querySelector(".tile");
+      if (tile0 && !enabled) { tile0.querySelectorAll("video").forEach((v) => v.remove()); if (!tile0.textContent) tile0.textContent = "Camera off"; }
+    } catch (e) { log("video: " + (e.message || e)); }
   });
 
   on("trackRefreshBtn", refreshTrack);
@@ -804,9 +834,93 @@ async function boot() {
     if (name === "process") refreshProcess();
     if (name === "ledger") refreshLedger();
   }
+  // Private video call for one quote/ticket. Same room id on both sides
+  // (dna-<record id>); whoever arrives first waits in the call lobby.
+  // Presence + invites ride on the Supabase call_rooms table (best-effort).
+  async function openRecordCall(kind, id, isDev) {
+    if (!cfg.livekitUrl) { log("video: LiveKit URL not set — add it in Profile > Backend keys first."); return; }
+    const label = kind === "q" ? "Quote" : "Ticket";
+    try {
+      const who = (isDev ? "technician-" : "client-") + Math.random().toString(36).slice(2, 8);
+      let myEmail = null;
+      try {
+        const { getSupabase: gs } = await import("./supabase-client.js");
+        const sbs = await gs(cfg);
+        myEmail = (await sbs.auth.getSession()).data?.session?.user?.email || null;
+      } catch {}
+      await openCall({ url: cfg.livekitUrl, endpoint: cfg.livekitTokenEndpoint, roomName: "dna-" + id, title: `${label} ${id} — video call`, displayName: who, recordKind: kind, recordId: id, myRole: isDev ? "dev" : "client", myEmail, sbCfg: cfg });
+    } catch (e) { log("video: " + (e.message || e)); }
+  }
+  // Client presence heartbeat: while the client views Track, mark their
+  // device-filed processing records as seen-now so the developer in the call
+  // sees a live "Client online". Ownership-safe (device records only).
+  async function heartbeatMyCalls() {
+    try {
+      if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
+      const mine = deviceRecords().filter((r) => r.status === "processing");
+      if (!mine.length) return;
+      const { getSupabase: gs } = await import("./supabase-client.js");
+      const sb = await gs(cfg);
+      let myEmail = null;
+      try { myEmail = (await sb.auth.getSession()).data?.session?.user?.email || null; } catch {}
+      const now = new Date().toISOString();
+      await sb.from("call_rooms").upsert(mine.map((r) => ({
+        room: "dna-" + r.id, record_kind: r.kind, record_id: r.id,
+        client_email: myEmail, client_seen: now, updated_at: now,
+      })), { onConflict: "room" });
+    } catch {}
+  }
+  // Client invite watcher: pending dev invitations on my device records pop a
+  // bottom sheet with Join. Checks every 12s; silent when Supabase is off.
+  let invSheetOpen = false;
+  function showInviteSheet(kind, id, room) {
+    if (invSheetOpen || document.querySelector(".callov")) return;
+    invSheetOpen = true;
+    const label = kind === "q" ? "Quote" : "Ticket";
+    const back = document.createElement("div");
+    back.className = "invback";
+    back.innerHTML = `<div class="invsheet"><div class="grab"></div><h3>📞 Video call invitation</h3><p>Your technician invites you to a video call about ${label} <b>${id}</b>. Join now?</p><div class="invrow"><button type="button" class="invjoin">Join now</button><button type="button" class="invlate">Not now</button></div></div>`;
+    document.body.appendChild(back);
+    const done = async (accept) => {
+      try {
+        const { getSupabase: gs } = await import("./supabase-client.js");
+        const sb = await gs(cfg);
+        await sb.from("call_rooms").upsert({ room, invite: accept ? "accepted" : "declined", updated_at: new Date().toISOString() }, { onConflict: "room" });
+      } catch {}
+      back.remove();
+      invSheetOpen = false;
+      if (accept) openRecordCall(kind, id, false);
+    };
+    back.querySelector(".invjoin").onclick = () => done(true);
+    back.querySelector(".invlate").onclick = () => done(false);
+  }
+  async function checkCallInvites() {
+    try {
+      if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
+      if (invSheetOpen || document.querySelector(".callov")) return;
+      const mine = deviceRecords().filter((r) => r.status === "processing");
+      if (!mine.length) return;
+      const { getSupabase: gs } = await import("./supabase-client.js");
+      const sb = await gs(cfg);
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        if (session?.user && isDeveloper(session.user)) return; // devs send invites, they don't receive them
+      } catch {}
+      const rooms = mine.map((r) => "dna-" + r.id);
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const { data } = await sb.from("call_rooms").select("room,record_kind,record_id,invite_at").in("room", rooms).eq("invite", "pending").gt("invite_at", since).order("invite_at", { ascending: false }).limit(1);
+      const inv = data?.[0];
+      if (inv) showInviteSheet(inv.record_kind || "q", inv.record_id || inv.room.slice(4), inv.room);
+    } catch {}
+  }
+  setInterval(heartbeatMyCalls, 45000);
+  setInterval(checkCallInvites, 12000);
+  window.__dnaTestInvite = (kind, id) => showInviteSheet(kind, id, "dna-" + id); // manual preview of the invite sheet
   $("trackPageEl")?.addEventListener("click", async (e) => {
     const dv = e.target.closest?.("[data-devview]");
     if (dv) { showDevView(dv.dataset.devview); return; }
+    const cb = e.target.closest?.("[data-call]");
+    if (cb) { openRecordCall(cb.dataset.ckind, cb.dataset.call, false); return; }
     const b = e.target.closest?.("[data-act]");
     if (!b) return;
     const [kind, ...rest] = (b.dataset.act || "").split("-");
@@ -817,6 +931,7 @@ async function boot() {
       if (d) { d.hidden = !d.hidden; b.textContent = d.hidden ? "View details" : "Hide"; }
       return;
     }
+    if (act === "call") { openRecordCall(kind, id, true); return; }
     if (kind === "ledger") {
       const em = b.dataset.email;
       if (!em) return;

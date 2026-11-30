@@ -58,6 +58,15 @@ export function clearDevice() {
   try { localStorage.removeItem(Q_KEY); localStorage.removeItem(T_KEY); } catch {}
 }
 
+// Records filed on THIS device (ownership-safe: only these get presence
+// heartbeats and invite checks, so one client never signals another's record).
+export function deviceRecords() {
+  const out = [];
+  for (const r of readLS(Q_KEY)) out.push({ kind: "q", id: r.id, status: r.status });
+  for (const r of readLS(T_KEY)) out.push({ kind: "t", id: r.id, status: r.status });
+  return out.filter((r) => r.id);
+}
+
 export const tablesSQL = `-- Run in Supabase > SQL Editor > New query > Run
 create table if not exists quotes (
   id text primary key,
@@ -100,4 +109,22 @@ create policy "open insert clients" on clients for insert with check (true);
 create policy "open read clients" on clients for select using (true);
 create policy "open update clients" on clients for update using (true) with check (true);
 create policy "open delete clients" on clients for delete using (true);
+-- Video-call presence + invitations (one row per record room, e.g. 'dna-Q-ABC123').
+-- client_seen/dev_seen = last heartbeat; invite = none|pending|accepted|declined.
+create table if not exists call_rooms (
+  room text primary key,
+  record_kind text,
+  record_id text,
+  client_email text,
+  client_seen timestamptz,
+  dev_seen timestamptz,
+  invite text default 'none',
+  invite_at timestamptz,
+  updated_at timestamptz default now()
+);
+alter table call_rooms enable row level security;
+create policy "open insert call_rooms" on call_rooms for insert with check (true);
+create policy "open read call_rooms" on call_rooms for select using (true);
+create policy "open update call_rooms" on call_rooms for update using (true) with check (true);
+create policy "open delete call_rooms" on call_rooms for delete using (true);
 `;

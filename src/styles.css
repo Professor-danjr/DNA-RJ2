@@ -140,7 +140,56 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .faq summary { font-weight: 700; cursor: pointer; font-size: 0.95rem; }
 .faq p { color: var(--sub); font-size: 0.88rem; line-height: 1.65; }
 .videogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tile { background: #000; color: #d4d4d8; border: 1px solid var(--line); border-radius: 12px; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; }
+.tile { background: #000; color: #d4d4d8; border: 1px solid var(--line); border-radius: 12px; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; overflow: hidden; }
+.tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Private video call overlay (Zoom/Meet-style). */
+.callov { position: fixed; inset: 0; z-index: 9999; background: #0b0d12; color: #fff; display: flex; flex-direction: column; }
+.callhead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.callhead b { flex: 1; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callcount { font-size: 0.75rem; color: #9aa3b2; white-space: nowrap; }
+.callx { width: 36px; height: 36px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #fff; font-size: 0.9rem; }
+.callwait { display: flex; align-items: center; gap: 10px; margin: 0 14px 8px; padding: 10px 12px; background: rgba(52,152,219,0.12); border: 1px solid rgba(52,152,219,0.45); color: #7cc4ff; border-radius: 10px; font-size: 0.82rem; }
+.callwait[hidden] { display: none; }
+.callwait .pulse { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: #7cc4ff; animation: callpulse 1.2s ease-in-out infinite; }
+@keyframes callpulse { 50% { opacity: 0.25; } }
+.callstage { flex: 1; overflow-y: auto; padding: 2px 14px 8px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; align-content: start; }
+.callstage.solo { grid-template-columns: 1fr; }
+.callpeer { position: relative; background: #000; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; overflow: hidden; aspect-ratio: 4/3; }
+.callstage.solo .callpeer { aspect-ratio: 4/3; }
+.callpeer video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
+.callpeer.mirror video { transform: scaleX(-1); }
+.callpeer .pname { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,0.6); padding: 2px 9px; border-radius: 8px; font-size: 0.72rem; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callpeer .pmute { position: absolute; right: 8px; top: 8px; background: rgba(0,0,0,0.6); border-radius: 8px; padding: 2px 6px; font-size: 0.75rem; }
+.callpeer.novideo { display: flex; align-items: center; justify-content: center; }
+.callpeer.novideo video { display: none; }
+.callpeer .avatar { font-size: 2.4rem; font-weight: 800; color: rgba(255,255,255,0.35); }
+.callstage.present .screenview { grid-column: 1 / -1; aspect-ratio: 16/9; border-color: rgba(124,196,255,0.5); }
+.callbar { display: flex; gap: 10px; justify-content: center; align-items: center; padding: 12px 14px 16px; background: rgba(0,0,0,0.45); border-top: 1px solid rgba(255,255,255,0.08); }
+.callbar button { width: 52px; height: 52px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18); color: #fff; }
+.callbar button.off { background: rgba(229,72,77,0.85); border-color: rgba(229,72,77,1); }
+.callbar button.on { background: rgba(46,125,50,0.9); border-color: rgba(46,125,50,1); }
+.callbar .cb-leave { width: auto; padding: 0 24px; height: 52px; border-radius: 999px; background: #e5484d; border-color: #e5484d; font-size: 0.9rem; font-weight: 700; }
+.callmsg { text-align: center; font-size: 0.8rem; color: #ffb4a2; min-height: 1.4em; padding: 0 14px 12px; }
+/* call presence: live online/offline of the other party + invite button (dev) */
+.callpresence { display: flex; align-items: center; gap: 8px; margin: 0 14px 8px; padding: 8px 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; font-size: 0.8rem; color: #cfd6e2; }
+.callpresence[hidden] { display: none; }
+.callpresence .pdot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: #8a93a3; }
+.callpresence .pdot.on { background: #35d07f; box-shadow: 0 0 8px rgba(53,208,127,0.9); animation: callpulse 1.6s ease-in-out infinite; }
+.callpresence .ptxt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callpresence .cb-invite { width: auto; height: auto; border-radius: 999px; padding: 7px 14px; font-size: 0.78rem; font-weight: 700; background: #2e7d32; border: 1px solid #2e7d32; color: #fff; }
+.callpresence .cb-invite[hidden] { display: none; }
+/* bottom-sheet call invitation (client side) */
+.invback { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,0.55); display: flex; align-items: flex-end; justify-content: center; }
+.invback[hidden] { display: none; }
+.invsheet { width: 100%; max-width: 520px; background: #141821; color: #fff; border-radius: 18px 18px 0 0; padding: 14px 18px calc(20px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255,255,255,0.14); animation: invup 0.25s ease-out; }
+@keyframes invup { from { transform: translateY(40px); opacity: 0.4; } }
+.invsheet .grab { width: 44px; height: 5px; border-radius: 999px; background: rgba(255,255,255,0.25); margin: 0 auto 10px; }
+.invsheet h3 { margin: 0 0 4px; font-size: 1rem; }
+.invsheet p { margin: 0 0 12px; font-size: 0.85rem; color: #b9c1cf; }
+.invrow { display: flex; gap: 10px; }
+.invrow button { flex: 1; padding: 12px; border-radius: 12px; font-size: 0.9rem; font-weight: 700; border: 1px solid transparent; }
+.invjoin { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+.invlate { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2); color: #fff; }
 .avatar { width: 60px; height: 60px; border-radius: 50%; background: var(--fill); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 800; margin-top: 8px; border: 1px solid var(--line); }
 .avatar.avatar-img { background: #fff; overflow: hidden; padding: 0; }
 .avatar.avatar-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
