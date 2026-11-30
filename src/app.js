@@ -1,6 +1,5 @@
 import { loadConfig, saveConfig } from "./config.js";
 import { testSupabase } from "./supabase-client.js";
-import { joinLiveKit, fetchToken } from "./livekit-client.js";
 import { openCall } from "./call.js";
 import { registerPasskey, loginPasskey, listLocalCreds } from "./webauthn.js";
 import { company } from "./company.js";
@@ -19,10 +18,9 @@ const gotoTab = (pageId) => {
 };
 
 let cfg = loadConfig();
-let livekitSession = null;
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v84";
+const APP_VERSION = "v85";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -849,51 +847,6 @@ async function boot() {
       refreshTrack();
     } catch (e) { log("ticket: " + (e.message || e)); if ($("supportNoteEl")) $("supportNoteEl").textContent = "Submit failed: " + (e.message || e); }
     finally { uplov.remove(); if (btn) btn.disabled = false; }
-  });
-
-  on("supportJoinBtn", async () => {
-    try {
-      if (!cfg.livekitUrl) { log("video: LiveKit URL not set — add it in Profile > Backend keys first."); return; }
-      const roomName = ($("supportRoomInput")?.value || "support-lobby").trim() || "support-lobby";
-      const identity = "client-" + Math.random().toString(36).slice(2, 8);
-      log("requesting video token for " + roomName + " …");
-      const token = await fetchToken(cfg.livekitTokenEndpoint, identity, roomName);
-      livekitSession = await joinLiveKit({ url: cfg.livekitUrl, token, tilesEl: $("supportVideoCtn") });
-      log("video: connected to " + roomName + " (camera + mic on)");
-      const lv = $("supportLeaveBtn"); if (lv) lv.hidden = false;
-      const mb = $("supportMicBtn"); if (mb) { mb.hidden = false; mb.textContent = "🔊 Mic on"; }
-      const cb = $("supportCamBtn"); if (cb) { cb.hidden = false; cb.textContent = "📷 Cam on"; }
-      const jb = $("supportJoinBtn"); if (jb) jb.hidden = true;
-    } catch (e) { log("video: " + (e.message || e)); }
-  });
-  on("supportLeaveBtn", async () => {
-    try { await livekitSession?.leave(); } catch {}
-    livekitSession = null;
-    const lv = $("supportLeaveBtn"); if (lv) lv.hidden = true;
-    const mb = $("supportMicBtn"); if (mb) mb.hidden = true;
-    const cb = $("supportCamBtn"); if (cb) cb.hidden = true;
-    const jb = $("supportJoinBtn"); if (jb) jb.hidden = false;
-    log("video: left.");
-  });
-  on("supportMicBtn", async () => {
-    try {
-      const p = livekitSession?.room?.localParticipant;
-      if (!p) return;
-      const enabled = !p.isMicrophoneEnabled;
-      await p.setMicrophoneEnabled(enabled);
-      const b = $("supportMicBtn"); if (b) b.textContent = enabled ? "🔊 Mic on" : "🔇 Muted";
-    } catch (e) { log("video: " + (e.message || e)); }
-  });
-  on("supportCamBtn", async () => {
-    try {
-      const p = livekitSession?.room?.localParticipant;
-      if (!p) return;
-      const enabled = !p.isCameraEnabled;
-      await p.setCameraEnabled(enabled);
-      const b = $("supportCamBtn"); if (b) b.textContent = enabled ? "📷 Cam on" : "📷 Cam off";
-      const tile0 = $("supportVideoCtn")?.querySelector(".tile");
-      if (tile0 && !enabled) { tile0.querySelectorAll("video").forEach((v) => v.remove()); if (!tile0.textContent) tile0.textContent = "Camera off"; }
-    } catch (e) { log("video: " + (e.message || e)); }
   });
 
   on("trackRefreshBtn", refreshTrack);
