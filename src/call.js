@@ -4,7 +4,7 @@
 // presenter layout automatically when anyone shares their screen.
 import { fetchToken } from "./livekit-client.js";
 
-export async function openCall({ url, endpoint, roomName, title, displayName, recordKind, recordId, myRole, myEmail, sbCfg }) {
+export async function openCall({ url, endpoint, roomName, title, displayName, recordKind, recordId, myRole, myEmail, sbCfg, preMedia }) {
   if (!url) throw new Error("LiveKit URL not configured.");
   const livekit = await import("https://esm.sh/livekit-client@2.5.2");
   const { Room, RoomEvent, Track } = livekit;
@@ -16,6 +16,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     <div class="callhead"><b></b><span class="callcount"></span><button type="button" class="callx" aria-label="Leave">✕</button></div>
     <div class="callpresence" hidden><span class="pdot"></span><span class="ptxt"></span><button type="button" class="cb-invite" hidden>📨 Invite</button></div>
     <div class="callwait" hidden><span class="pulse"></span><span class="callwaittxt">Waiting for the other party to join…</span></div>
+    <button type="button" class="cb-enable" hidden>📷 Tap to enable camera &amp; mic</button>
     <div class="callstage"></div>
     <div class="callbar">
       <button type="button" class="cb-mic" aria-label="Mute or unmute">🔊</button>
@@ -37,6 +38,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const pdot = ov.querySelector(".pdot");
   const ptxt = ov.querySelector(".ptxt");
   const inviteBtn = ov.querySelector(".cb-invite");
+  const enableBtn = ov.querySelector(".cb-enable");
   head.textContent = title || roomName;
   const say = (t) => { msg.textContent = t || ""; };
 
@@ -47,7 +49,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const isDevSide = myRole === "dev";
   const otherName = isDevSide ? "Client" : "Technician";
   const presOn = !!(sbCfg?.supabaseUrl && sbCfg?.supabaseAnonKey && recordId);
-  let sbPres = null, lastRow = null, presErr = "", remoteInCall = false;
+  let sbPres = null, lastRow = null, presErr = "", remoteInCall = false, wasOnline = false;
   const ago = (iso) => {
     const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
     if (s < 60) return s + "s ago";
@@ -84,14 +86,24 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     const inv = lastRow?.invite;
     const invFresh = lastRow?.invite_at && (Date.now() - new Date(lastRow.invite_at).getTime() < 5 * 60 * 1000);
     if (isDevSide) {
+      // AUTO-INVITE: the moment the client comes online while the dev waits,
+      // the bottom-sheet invitation goes out by itself (manual Invite stays too).
+      if (online && !wasOnline && !remoteInCall && inv !== "pending" && !(inv === "accepted" && invFresh)) {
+        const nowIso = new Date().toISOString();
+        presBeat({ invite: "pending", invite_at: nowIso });
+        lastRow = { ...(lastRow || {}), invite: "pending", invite_at: nowIso };
+      }
+      const inv2 = lastRow?.invite;
+      const invFresh2 = lastRow?.invite_at && (Date.now() - new Date(lastRow.invite_at).getTime() < 5 * 60 * 1000);
       if (remoteInCall) { inviteBtn.hidden = true; }
-      else if (inv === "pending" && invFresh) { t += " · invitation sent…"; inviteBtn.hidden = true; }
-      else if (inv === "accepted" && invFresh) { t += " · accepted — waiting for them to join…"; inviteBtn.hidden = true; }
+      else if (inv2 === "pending" && invFresh2) { t += " · invitation sent…"; inviteBtn.hidden = true; }
+      else if (inv2 === "accepted" && invFresh2) { t += " · accepted — waiting for them to join…"; inviteBtn.hidden = true; }
       else {
-        if (inv === "declined" && invFresh) t += " · declined";
+        if (inv2 === "declined" && invFresh2) t += " · declined";
         inviteBtn.hidden = !online;
       }
     }
+    wasOnline = online;
     ptxt.textContent = t;
   }
   async function presPoll() {
@@ -315,6 +327,30 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
       else await room.localParticipant.setScreenShareEnabled(true);
     } catch (e) { say("Present: screen share was blocked or cancelled."); }
   };
+  // Camera/mic blocked (denied or dismissed prompt): show a tap-to-retry
+  // button — each tap is a fresh user gesture, so the prompt comes back.
+  // Without this the call stays in "allow camera/mic, then rejoin" limbo.
+  function mediaBlocked(e) {
+    const denied = /denied|dismissed|notallowed|notfound|notreadable/i.test(e?.name || e?.message || "");
+    say(denied
+      ? "Camera/mic is blocked. Tap the button below to allow — if the browser says no, tap the 🔒/ⓘ icon in the address bar → Permissions → allow Camera & Microphone, then tap again."
+      : "Camera/mic unavailable (" + (e?.message || e) + "). You can still stay in the call and retry below.");
+    if (enableBtn) enableBtn.hidden = false;
+  }
+  if (enableBtn) enableBtn.onclick = async () => {
+    enableBtn.disabled = true; say("");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      for (const t of s.getAudioTracks()) await room.localParticipant.publishTrack(t);
+      for (const t of s.getVideoTracks()) await room.localParticipant.publishTrack(t, { source: Track.Source.Camera });
+      try { await room.localParticipant.setCameraEnabled(true); await room.localParticipant.setMicrophoneEnabled(true); } catch {}
+      syncPeer("local", { label: `${displayName || "You"} (you)`, videoTrack: camTrackOf(room.localParticipant), audioMuted: false, isLocal: true });
+      micBtn.textContent = "🔊"; micBtn.classList.remove("off");
+      camBtn.textContent = "📷"; camBtn.classList.remove("off");
+      enableBtn.hidden = true;
+    } catch (e) { mediaBlocked(e); }
+    enableBtn.disabled = false;
+  };
   function close(why) {
     if (closed) return;
     closed = true;
@@ -333,17 +369,26 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   if (presOn) { presEl.hidden = false; ptxt.textContent = `${otherName}…`; presPoll(); }
 
   // ---- connect ----
+  // preMedia was grabbed in the tap gesture (openRecordCall) so the permission
+  // prompt is allowed. Publish it instead of asking a second time.
+  let preStream = null, preMediaErr = null;
   try {
     const token = await fetchToken(endpoint, displayName || ("guest-" + Math.random().toString(36).slice(2, 8)), roomName);
+    if (preMedia) { try { preStream = await preMedia; } catch (e) { preStream = null; preMediaErr = e; } }
     await room.connect(url, token);
+    if (preStream) {
+      try {
+        for (const t of preStream.getAudioTracks()) await room.localParticipant.publishTrack(t);
+        for (const t of preStream.getVideoTracks()) await room.localParticipant.publishTrack(t, { source: Track.Source.Camera });
+      } catch (e) { console.log("[call] publish pre-stream", e); }
+    }
     try {
       await room.localParticipant.setCameraEnabled(true);
       await room.localParticipant.setMicrophoneEnabled(true);
-    } catch (e) {
-      say("Allow camera/mic, then rejoin. (" + (e?.message || e) + ")");
-    }
+    } catch (e) { mediaBlocked(preMediaErr || e); }
   } catch (e) {
     say("Could not join: " + (e?.message || e));
+    try { preStream?.getTracks?.().forEach((t) => { try { t.stop(); } catch {} }); } catch {}
     micBtn.disabled = true; camBtn.disabled = true; presentBtn.disabled = true;
     return { room, close, failed: true };
   }

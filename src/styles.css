@@ -178,6 +178,10 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .callpresence .ptxt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .callpresence .cb-invite { width: auto; height: auto; border-radius: 999px; padding: 7px 14px; font-size: 0.78rem; font-weight: 700; background: #2e7d32; border: 1px solid #2e7d32; color: #fff; }
 .callpresence .cb-invite[hidden] { display: none; }
+/* tap-to-retry camera/mic (fresh gesture brings the permission prompt back) */
+.cb-enable { display: block; margin: 0 14px 8px; padding: 12px; border-radius: 12px; border: 1px solid rgba(53,208,127,0.6); background: rgba(46,125,50,0.85); color: #fff; font-size: 0.85rem; font-weight: 700; }
+.cb-enable[hidden] { display: none; }
+.cb-enable:disabled { opacity: 0.6; }
 /* bottom-sheet call invitation (client side) */
 .invback { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,0.55); display: flex; align-items: flex-end; justify-content: center; }
 .invback[hidden] { display: none; }

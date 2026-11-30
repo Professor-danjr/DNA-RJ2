@@ -871,6 +871,16 @@ async function boot() {
       gotoTab("profilePageEl");
       return;
     }
+    // Grab camera/mic IMMEDIATELY in the tap gesture. Any await (imports,
+    // token fetch) before getUserMedia lets the browser auto-dismiss the
+    // permission prompt ("Permission dismissed"). openCall publishes this stream.
+    let preMedia = null;
+    try {
+      if (navigator.mediaDevices?.getUserMedia) {
+        preMedia = navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        preMedia.catch(() => {}); // mark handled now; openCall awaits the same promise later
+      }
+    } catch {}
     const label = kind === "q" ? "Quote" : "Ticket";
     try {
       const who = (isDev ? "technician-" : "client-") + Math.random().toString(36).slice(2, 8);
@@ -880,8 +890,11 @@ async function boot() {
         const sbs = await gs(cfg);
         myEmail = (await sbs.auth.getSession()).data?.session?.user?.email || null;
       } catch {}
-      await openCall({ url: cfg.livekitUrl, endpoint: cfg.livekitTokenEndpoint, roomName: "dna-" + id, title: `${label} ${id} — video call`, displayName: who, recordKind: kind, recordId: id, myRole: isDev ? "dev" : "client", myEmail, sbCfg: cfg });
-    } catch (e) { log("video: " + (e.message || e)); alert("Video call failed: " + (e.message || e)); }
+      await openCall({ url: cfg.livekitUrl, endpoint: cfg.livekitTokenEndpoint, roomName: "dna-" + id, title: `${label} ${id} — video call`, displayName: who, recordKind: kind, recordId: id, myRole: isDev ? "dev" : "client", myEmail, sbCfg: cfg, preMedia });
+    } catch (e) {
+      log("video: " + (e.message || e)); alert("Video call failed: " + (e.message || e));
+      try { const s = await preMedia; s?.getTracks?.().forEach((t) => { try { t.stop(); } catch {} }); } catch {}
+    }
   }
   // Client presence heartbeat: while the client views Track, mark their
   // device-filed processing records as seen-now so the developer in the call
