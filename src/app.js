@@ -736,6 +736,7 @@ async function boot() {
       if (passFld) passFld.hidden = !!user;
       if ($("emailRegisterBtn")) $("emailRegisterBtn").hidden = !!user;
       if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
+      if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
       const pg = $("processGroupEl");
       if (pg) { const was = pg.hidden; pg.hidden = !isDeveloper(user); if (!pg.hidden && was) refreshProcess(); }

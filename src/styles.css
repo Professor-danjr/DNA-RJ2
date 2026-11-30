@@ -44,6 +44,7 @@ button, input, select, textarea { font: inherit; }
 .pages { flex: 1; padding: 12px 14px 110px; }
 .page { display: block; }
 .page[hidden] { display: none; }
+[hidden] { display: none !important; }
 .page:not([hidden]) { animation: fade 0.22s ease; }
 @keyframes fade { from { opacity: 0.3; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 .hero {
