@@ -57,6 +57,17 @@
 </div></div>
 </section>
 <section class="page" role="tabpanel" id="supportPageEl" aria-labelledby="tab-support" hidden>
+<div class="group"><div class="group-title">Report an Issue</div><div class="cell col"><form id="supportForm">
+<label class="fld">Full name<input type="text" id="supportNameInput" placeholder="Your name" autocomplete="name" required data-error="supportNameErr" /><span class="error-msg" id="supportNameErr"><span role="img" aria-label="Error">✕</span> Name is required.</span></label>
+<label class="fld">Mobile or email<input type="text" id="supportContactInput" placeholder="09xx xxx xxxx" autocomplete="off" inputmode="tel" required data-error="supportContactErr" /><span class="error-msg" id="supportContactErr"><span role="img" aria-label="Error">✕</span> Contact is required.</span></label>
+<label class="fld">Unit serial<input type="text" id="supportSerialInput" placeholder="Inverter or panel serial" autocomplete="off" /></label>
+<label class="fld">Issue<textarea id="supportIssueInput" rows="3" placeholder="Inverter error, low output, when it started" required data-error="supportIssueErr"></textarea><span class="error-msg" id="supportIssueErr"><span role="img" aria-label="Error">✕</span> Describe the issue.</span></label>
+<label class="fld">Photos (optional)<input type="file" id="supportPhotoInput" accept="image/*" multiple /></label>
+<div class="photorow" id="supportPhotoPreviewEl"></div>
+<div class="row"><button class="primary" id="supportSubmitBtn">Report issue</button></div>
+<small class="muted" id="supportNoteEl">Our team will reply within 24 hours. You can follow it in the Track tab.</small>
+</form>
+</div></div>
 <div class="group"><div class="group-title">After-sales support</div>
 <div class="cell col"><div class="cell-title">Warranty checker</div><label class="fld">Serial number<input type="text" id="warrantySerialInput" placeholder="e.g. PB-2024-001" autocomplete="off" /></label><div class="row"><button id="warrantyCheckBtn">Check</button></div><small class="muted" id="warrantyResultEl">Type your serial to see demo coverage.</small></div>
 </div>
@@ -66,17 +77,6 @@
 <details class="faq"><summary>Do you offer maintenance</summary><p>Yes. We offer cleaning and preventive checkups to keep output high.</p></details>
 <details class="faq"><summary>How fast is service</summary><p>Metro Manila within 24 to 48 hours, nearby provinces 2 to 4 days. Live video check is available below.</p></details>
 </div>
-<div class="group"><div class="group-title">New ticket</div><div class="cell col"><form id="supportForm">
-<label class="fld">Full name<input type="text" id="supportNameInput" placeholder="Your name" autocomplete="name" required data-error="supportNameErr" /><span class="error-msg" id="supportNameErr"><span role="img" aria-label="Error">✕</span> Name is required.</span></label>
-<label class="fld">Mobile or email<input type="text" id="supportContactInput" placeholder="09xx xxx xxxx" autocomplete="off" inputmode="tel" required data-error="supportContactErr" /><span class="error-msg" id="supportContactErr"><span role="img" aria-label="Error">✕</span> Contact is required.</span></label>
-<label class="fld">Unit serial<input type="text" id="supportSerialInput" placeholder="Inverter or panel serial" autocomplete="off" /></label>
-<label class="fld">Issue<textarea id="supportIssueInput" rows="3" placeholder="Inverter error, low output, when it started" required data-error="supportIssueErr"></textarea><span class="error-msg" id="supportIssueErr"><span role="img" aria-label="Error">✕</span> Describe the issue.</span></label>
-<label class="fld">Photos (optional)<input type="file" id="supportPhotoInput" accept="image/*" multiple /></label>
-<div class="photorow" id="supportPhotoPreviewEl"></div>
-<div class="row"><button class="primary" id="supportSubmitBtn" type="submit">Submit ticket</button></div>
-<small class="muted" id="supportNoteEl">Our team will reply within 24 hours. You can follow it in the Track tab.</small>
-</form>
-</div></div>
 <div class="group"><div class="group-title">Live video help</div><div class="cell col">
 <label class="fld">Room<input type="text" id="supportRoomInput" value="support-lobby" autocomplete="off" /></label>
 <div class="row"><button class="primary" id="supportJoinBtn">Join video</button><button id="supportLeaveBtn" hidden>Leave</button></div>
@@ -85,7 +85,7 @@
 </div></div>
 </section>
 <section class="page" role="tabpanel" id="trackPageEl" aria-labelledby="tab-track" hidden>
-<div class="group"><div class="group-title">My requests</div><div class="cell col"><div class="row" style="margin-top:0"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div><div class="cell-title" style="margin-top:8px">Quotes</div><div id="trackQuotesEl" class="tracklist">No quotes yet.</div><div class="cell-title" style="margin-top:8px">Tickets</div><div id="trackTicketsEl" class="tracklist">No tickets yet.</div></div></div>
+<div class="group" id="myRequestsGroupEl"><div class="group-title">My requests</div><div class="cell col"><div class="row" style="margin-top:0"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div><div class="cell-title" style="margin-top:8px">Quotes</div><div id="trackQuotesEl" class="tracklist">No quotes yet.</div><div class="cell-title" style="margin-top:8px">Tickets</div><div id="trackTicketsEl" class="tracklist">No tickets yet.</div></div></div>
 <div class="group" id="processGroupEl" hidden><div class="group-title">Process requests (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button id="processRefreshBtn">Refresh all</button></div><div class="cell-title" style="margin-top:8px">All quotes</div><div id="processQuotesEl" class="tracklist">No quotes.</div><div class="cell-title" style="margin-top:8px">All tickets</div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
 <div class="group" id="adminLogGroupEl" hidden><div class="group-title">System log</div><div class="cell col"><pre class="log" id="logEl"></pre></div></div>
 </section>

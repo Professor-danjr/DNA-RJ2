@@ -151,6 +151,12 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .vidplay, .vidmute { width: 42px; height: 42px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 1rem; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.35); color: #fff; }
 .vidprog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.2); border-radius: 0 0 12px 12px; overflow: hidden; }
 .vidprog i { display: block; height: 100%; width: 0; background: var(--accent); }
+.tdet { margin-top: 8px; background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px dashed var(--line); font-size: 0.85rem; }
+.kv:first-child { border-top: none; }
+.kv b { color: var(--sub); font-weight: 400; flex: 0 0 auto; }
+.kv span { text-align: right; overflow-wrap: anywhere; }
+.tdet a { color: var(--accent); }
 #processQuotesEl .row button, #processTicketsEl .row button { padding: 6px 14px; font-size: 0.8rem; }
 button.googlebtn { background: #fff; border-color: #fff; color: #1f1f1f; display: flex; align-items: center; justify-content: center; gap: 10px; }
 button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }

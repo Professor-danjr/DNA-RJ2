@@ -171,6 +171,51 @@ function quoteSummary(q) {
   return (q.details || "").slice(0, 90);
 }
 
+const LOAD_LABELS = { ac: "Air conditioner", fridge: "Refrigerator", led: "LED lights", outdoor: "Outdoor lights", ceilingfan: "Ceiling fans", indfan: "Industrial fans", tv: "TV", speakers: "Speakers", microwave: "Microwave", cooker: "Induction cooker", ricecooker: "Rice cooker", heater: "Water heater", shower: "Electric shower heater", kettle: "Electric kettle", oven: "Oven", pump: "Water pump", booster: "Booster pump", washer: "Washing machine", dryer: "Dryer", iron: "Iron" };
+function formatLoads(loads) {
+  if (!loads || typeof loads !== "object") return "—";
+  const rows = [];
+  for (const [key, label] of Object.entries(LOAD_LABELS)) {
+    const it = loads[key];
+    if (!it || !it.has) continue;
+    let detail = "Yes";
+    if (Array.isArray(it.hp) && it.hp.length) detail = `${it.count || it.hp.length} unit(s): ${it.hp.map((h) => h + " HP").join(", ")}`;
+    else if (Array.isArray(it.watts) && it.watts.length) detail = `${it.count || it.watts.length} unit(s): ${it.watts.map((w) => w + " W").join(", ")}`;
+    else if (Array.isArray(it.units) && it.units.length) detail = it.units.map((u) => `${u.v} ${u.u}`).join(", ");
+    else if (it.count) detail = `${it.count} unit(s)`;
+    rows.push(`<div class="kv"><b>${esc(label)}</b><span>${esc(detail)}</span></div>`);
+  }
+  return rows.length ? rows.join("") : "None listed (optional).";
+}
+function quoteDetailsHTML(r) {
+  let j = {};
+  try { j = JSON.parse(r.details || "{}"); } catch {}
+  const a = j.address || {};
+  const addr = [a.street, a.barangay, a.municipality, a.city].filter(Boolean).join(", ") || "—";
+  const fl = j.floors === "Other" && j.floorsOther ? j.floorsOther : (j.floors || "—");
+  const bu = safePhoto(j.billUrl || "");
+  const kv = (k, v) => `<div class="kv"><b>${k}</b><span>${v}</span></div>`;
+  return kv("Name", esc(j.fullName || r.name || "—"))
+    + kv("Contact", esc(j.mobile ? `${j.mobile}${j.email ? " / " + j.email : ""}` : (r.contact || "—")))
+    + kv("Address", esc(addr))
+    + kv("Property", esc(j.propertyType || r.service || "—"))
+    + kv("Usage", esc(j.usage || "—"))
+    + kv("Floors", esc(fl))
+    + kv("Monthly bill", esc(j.billAmount ? "₱" + j.billAmount : "—") + (j.billFile ? ` (${esc(j.billFile)})` : "") + (bu ? ` <a href="${esc(j.billUrl)}" target="_blank" rel="noopener">View file</a>` : ""))
+    + kv("Submitted", esc(r.created_at ? new Date(r.created_at).toLocaleString() : "—"))
+    + `<div class="kv"><b>Appliances</b><span></span></div>` + formatLoads(j.loads);
+}
+function ticketDetailsHTML(r) {
+  const kv = (k, v) => `<div class="kv"><b>${k}</b><span>${v}</span></div>`;
+  const ph = Array.isArray(r.photos) ? r.photos.map(safePhoto).filter(Boolean) : [];
+  return kv("Name", esc(r.name || "—"))
+    + kv("Contact", esc(r.contact || "—"))
+    + kv("Serial", esc(r.serial || "—"))
+    + kv("Issue", esc(r.issue || "—"))
+    + kv("Submitted", esc(r.created_at ? new Date(r.created_at).toLocaleString() : "—"))
+    + (ph.length ? `<div class="kv"><b>Photos</b><span>${ph.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">View</a>`).join(" · ")}</span></div>` : "");
+}
+
 async function refreshTrack() {
   try {
     const { quotes, tickets } = await listMine(cfg);
@@ -198,8 +243,8 @@ async function refreshProcess() {
     if (q.error) throw q.error;
     if (t.error) throw t.error;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
-    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div></div>`).join("") : "No quotes.";
-    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div></div>`).join("") : "No tickets.";
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
     if (qe) qe.textContent = msg;
@@ -541,6 +586,11 @@ async function boot() {
     const [kind, ...rest] = (b.dataset.act || "").split("-");
     const act = rest.join("-"), id = b.dataset.pid;
     if (!kind || !act || !id) return;
+    if (act === "view") {
+      const d = document.getElementById("det-" + id);
+      if (d) { d.hidden = !d.hidden; b.textContent = d.hidden ? "View details" : "Hide"; }
+      return;
+    }
     const tbl = kind === "q" ? "quotes" : "tickets";
     try {
       b.disabled = true;
@@ -578,6 +628,8 @@ async function boot() {
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
       const pg = $("processGroupEl");
       if (pg) { const was = pg.hidden; pg.hidden = !isDeveloper(user); if (!pg.hidden && was) refreshProcess(); }
+      const mr = $("myRequestsGroupEl");
+      if (mr) mr.hidden = isDeveloper(user);
       if (!refreshAuth.subscribed) {
         refreshAuth.subscribed = true;
         sb.auth.onAuthStateChange(() => refreshAuth());
