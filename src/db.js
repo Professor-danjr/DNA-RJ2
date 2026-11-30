@@ -81,6 +81,8 @@ alter table quotes enable row level security;
 alter table tickets enable row level security;
 create policy "open insert quotes" on quotes for insert with check (true);
 create policy "open read quotes" on quotes for select using (true);
+create policy "open delete quotes" on quotes for delete using (true);
 create policy "open insert tickets" on tickets for insert with check (true);
 create policy "open read tickets" on tickets for select using (true);
+create policy "open delete tickets" on tickets for delete using (true);
 `;

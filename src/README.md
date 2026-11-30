@@ -1,4 +1,4 @@
-# Stack starter — Perchance + GitHub + Vercel + Supabase + LiveKit + WebAuthn
+﻿# Stack starter — Perchance + GitHub + Vercel + Supabase + LiveKit + WebAuthn
 
 Durable app code lives here in `src/` so the Perchance preview and the Vercel deploy share the same files.
 

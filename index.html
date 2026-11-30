@@ -27,16 +27,30 @@
 <div class="statrow" id="statsEl"></div>
 <div class="group"><div class="group-title">About</div><div class="cell col"><div class="cell-title">What we do</div><div class="cell-sub">We provide customized solar solutions for residential and commercial properties from site assessment and system design to installation, maintenance, and after-sales support.</div></div></div>
 <div class="group"><div class="group-title">Services</div><div class="cellgrid" id="servicesEl"></div></div>
-<div class="group"><div class="group-title">Recent Projects</div><div class="cell col"><img class="projimg" src="src/images/project-sir-fredrick.jpg" alt="Installed solar system" loading="lazy" /><div class="cell-title">Sir Fredrick — Quezon City, Philippines</div><div class="cell-sub">System Specification:</div><ul class="speclist"><li>8.2kWp — Longi</li><li>8.0kW — Deye</li><li>16.59kWh — CST Energy</li></ul><div class="projvid projsoon" id="projectVideoSlot" data-video-src="src/videos/project-sir-fredrick-qc.mp4"><span>Project video — coming soon</span></div></div></div>
+<div class="group"><div class="group-title">Recent Projects</div><div class="cell col"><img class="projimg" src="src/images/project-sir-fredrick.jpg" alt="Installed solar system" loading="lazy" /><div class="cell-title">Sir Fredrick — Quezon City, Philippines</div><div class="cell-sub">System Specification:</div><ul class="speclist"><li>8.2kWp — Longi</li><li>8.0kW — Deye</li><li>16.59kWh — CST Energy</li></ul><video class="projvid" id="projectVideoSlot" src="src/videos/project-sir-fredrick-qc.mp4" poster="src/images/project-video-poster.jpg" muted loop playsinline autoplay controls preload="metadata"></video></div></div>
 <div class="group"><div class="group-title">Contact</div><div class="cell col"><div class="cell-title">Visit or call</div><div class="cell-sub" id="companyContactEl">Loading contact…</div></div></div>
 </section>
 <section class="page" role="tabpanel" id="quotePageEl" aria-labelledby="tab-quote" hidden>
 <div class="group"><div class="group-title">Get a quote</div><div class="cell col"><form id="quoteForm">
-<label class="fld">Full name<input type="text" id="quoteNameInput" placeholder="Juan Dela Cruz" autocomplete="name" required data-error="quoteNameErr" /><span class="error-msg" id="quoteNameErr"><span role="img" aria-label="Error">✕</span> Name is required.</span></label>
-<label class="fld">Mobile or email<input type="text" id="quoteContactInput" placeholder="09xx xxx xxxx" autocomplete="off" inputmode="tel" required data-error="quoteContactErr" /><span class="error-msg" id="quoteContactErr"><span role="img" aria-label="Error">✕</span> Contact is required.</span></label>
-<label class="fld">Service<select id="quoteServiceInput"><option>Residential solar</option><option>Commercial solar</option><option>Site assessment</option><option>Maintenance / cleaning</option><option>Warranty claim</option></select></label>
-<label class="fld">Project details<textarea id="quoteDetailsInput" rows="3" placeholder="Roof type, monthly bill, location, target date" required data-error="quoteDetailsErr"></textarea><span class="error-msg" id="quoteDetailsErr"><span role="img" aria-label="Error">✕</span> Details are required.</span></label>
-<label class="fld">Budget range<input type="text" id="quoteBudgetInput" placeholder="Optional" autocomplete="off" /></label>
+<label class="fld">Full name<input type="text" id="qFullName" placeholder="Juan Dela Cruz" autocomplete="name" required data-error="qFullNameErr" /><span class="error-msg" id="qFullNameErr"><span role="img" aria-label="Error">✕</span> Name is required.</span></label>
+<label class="fld">Mobile number<input type="text" id="qMobile" placeholder="09xx xxx xxxx" autocomplete="off" inputmode="tel" required data-error="qMobileErr" /><span class="error-msg" id="qMobileErr"><span role="img" aria-label="Error">✕</span> Mobile number is required.</span></label>
+<label class="fld">Email (optional)<input type="email" id="qEmail" placeholder="you@email.com" autocomplete="email" /></label>
+<div class="subhead">Address</div>
+<label class="fld">City<input type="text" id="qCity" placeholder="e.g. Angono" autocomplete="off" /></label>
+<label class="fld">Municipality<input type="text" id="qMunicipality" placeholder="e.g. Angono" autocomplete="off" /></label>
+<label class="fld">Barangay<input type="text" id="qBarangay" placeholder="e.g. San Vicente" autocomplete="off" /></label>
+<label class="fld">Street / House No. / Subdivision<input type="text" id="qStreet" placeholder="e.g. Blk 19 Lot 03 Joshua St." autocomplete="off" /></label>
+<div class="subhead">Monthly bill</div>
+<label class="fld">Bill amount (₱)<input type="text" id="qBillAmount" placeholder="e.g. 8500" autocomplete="off" inputmode="decimal" /></label>
+<label class="fld">Upload bill (PDF or photo)<input type="file" id="qBillFile" accept=".pdf,image/*" /></label>
+<small class="muted" id="qBillPreviewEl">No file chosen. Either the amount or a file helps us size your system.</small>
+<label class="fld">Property type<select id="qProperty"><option>Residential</option><option>Commercial</option><option>Industrial</option></select></label>
+<label class="fld">Usage preference<select id="qUsage"><option>Daytime</option><option>Nighttime</option><option>Balanced</option></select></label>
+<label class="fld">Number of floors<select id="qFloors"><option>1-storey</option><option>2-storey</option><option>3-storey</option><option>Other</option></select></label>
+<label class="fld" id="qFloorsOtherWrap" hidden>Specify floors<input type="text" id="qFloorsOther" placeholder="e.g. 4-storey + roofdeck" autocomplete="off" /></label>
+<div class="subhead">Appliances &amp; loads <span class="muted" style="font-weight:400">(optional)</span></div>
+<p class="hint">Listing your appliances is optional, but it greatly helps our team size your system accurately and provide the most cost-effective quotation.</p>
+<div id="qLoadsCtn"></div>
 <div class="row"><button class="primary" id="quoteSubmitBtn" type="submit">Request quote</button></div>
 <small class="muted" id="quoteNoteEl">Send your details and we will reply within 24 hours. You can follow it in the Track tab.</small>
 </form>

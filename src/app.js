@@ -150,11 +150,23 @@ function initTabs() {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safePhoto = (u) => (typeof u === "string" && /^(https?:|data:image\/)/.test(u) ? u : "");
 
+function quoteSummary(q) {
+  try {
+    const j = JSON.parse(q.details || "");
+    if (j && j.fullName) {
+      const fl = j.floors === "Other" && j.floorsOther ? j.floorsOther : j.floors;
+      const bits = [j.propertyType, fl, j.billAmount ? `₱${j.billAmount}` : ""].filter(Boolean);
+      return `${j.fullName}${bits.length ? " — " + bits.join(" · ") : ""}`;
+    }
+  } catch {}
+  return (q.details || "").slice(0, 90);
+}
+
 async function refreshTrack() {
   try {
     const { quotes, tickets } = await listMine(cfg);
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
-    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} — ${esc(q.status)}<br><span>${esc((q.details || "").slice(0, 90))}</span></div>`).join("") : "No quotes yet.";
+    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} — ${esc(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
       return `<div class="t"><b>${esc(t.id)}</b> — ${esc(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
@@ -238,23 +250,173 @@ async function boot() {
     catch (e) { log("Supabase: " + (e.message || e)); }
   });
 
+  // ---- Detailed quote form: categorized appliance loads ----
+  const qv = (id) => ($(id)?.value || "").trim();
+  const qYes = (key) => document.querySelector(`input[name="q_${key}"]:checked`)?.value === "yes";
+  // type: hp = per-unit HP | w = per-unit watts | hpw = value + HP/W unit | note = info only
+  const LOAD_CATS = [
+    { title: "Cooling", items: [
+      { key: "ac", label: "Air conditioner", plural: "AC units", type: "hp", ph: "1.5" },
+      { key: "fridge", label: "Refrigerator", plural: "refrigerators", type: "hpw", ph: "150" },
+    ] },
+    { title: "Lighting", items: [
+      { key: "led", label: "LED lights", plural: "LED lights", type: "w", ph: "9" },
+      { key: "outdoor", label: "Outdoor lights", plural: "outdoor lights", type: "w", ph: "30" },
+    ] },
+    { title: "Ventilation", items: [
+      { key: "ceilingfan", label: "Ceiling fans", plural: "ceiling fans", type: "w", ph: "75" },
+      { key: "indfan", label: "Industrial fans", plural: "industrial fans", type: "w", ph: "200" },
+    ] },
+    { title: "Entertainment", items: [
+      { key: "tv", label: "TV", plural: "TVs", type: "w", ph: "150" },
+      { key: "speakers", label: "Speakers", plural: "speaker sets", type: "w", ph: "100" },
+    ] },
+    { title: "Kitchen appliances", items: [
+      { key: "microwave", label: "Microwave", plural: "microwaves", type: "w", ph: "1000" },
+      { key: "cooker", label: "Induction cooker", plural: "induction cookers", type: "w", ph: "2000" },
+      { key: "ricecooker", label: "Rice cooker", plural: "rice cookers", type: "w", ph: "500" },
+    ] },
+    { title: "High-power appliances", items: [
+      { key: "heater", label: "Water heater", plural: "", type: "note", note: "Note: Water heaters are listed separately due to their high continuous load, which significantly affects inverter capacity and battery sizing." },
+      { key: "shower", label: "Electric shower heater", plural: "shower heaters", type: "w", ph: "3500" },
+      { key: "kettle", label: "Electric kettle", plural: "kettles", type: "w", ph: "1500" },
+      { key: "oven", label: "Oven", plural: "ovens", type: "w", ph: "2000" },
+    ] },
+    { title: "Water systems", items: [
+      { key: "pump", label: "Water pump", plural: "pumps", type: "hp", ph: "1" },
+      { key: "booster", label: "Booster pump", plural: "booster pumps", type: "hp", ph: "1" },
+    ] },
+    { title: "Others", items: [
+      { key: "washer", label: "Washing machine", plural: "washing machines", type: "w", ph: "500" },
+      { key: "dryer", label: "Dryer", plural: "dryers", type: "w", ph: "2000" },
+      { key: "iron", label: "Iron", plural: "irons", type: "w", ph: "1000" },
+    ] },
+  ];
+  const LOAD_ITEMS = LOAD_CATS.flatMap((c) => c.items);
+  function loadRowHTML(item, i) {
+    if (item.type === "hp") return `<label class="loadrow"><span>#${i}</span><input type="number" min="0" step="any" inputmode="decimal" placeholder="HP, e.g. ${item.ph}" aria-label="${item.label} ${i} HP" /></label>`;
+    if (item.type === "w") return `<label class="loadrow"><span>#${i}</span><input type="number" min="0" step="any" inputmode="numeric" placeholder="Watts, e.g. ${item.ph}" aria-label="${item.label} ${i} watts" /></label>`;
+    if (item.type === "hpw") return `<div class="loadrow"><span>#${i}</span><input type="text" inputmode="decimal" placeholder="e.g. ${item.ph}" aria-label="${item.label} ${i} size" /><select aria-label="${item.label} ${i} unit"><option value="W" selected>W</option><option value="HP">HP</option></select></div>`;
+    return "";
+  }
+  function renderLoads() {
+    const ctn = $("qLoadsCtn"); if (!ctn) return;
+    ctn.innerHTML = LOAD_CATS.map((c) => `<div class="loadcat">${c.title}</div>` + c.items.map((it) => `
+      <div class="loadq">${it.label}
+        <div class="yn" role="radiogroup" aria-label="${it.label}"><label><input type="radio" name="q_${it.key}" value="yes" /> Yes</label><label><input type="radio" name="q_${it.key}" value="no" checked /> No</label></div>
+        ${it.type === "note"
+          ? `<p class="hint" id="q_${it.key}Note" hidden>${it.note}</p>`
+          : `<div id="q_${it.key}Block" hidden>
+              <label class="fld">Number of ${it.plural}<input type="number" id="q_${it.key}Count" min="1" max="20" inputmode="numeric" placeholder="e.g. 1" /></label>
+              <div id="q_${it.key}Rows"></div>
+            </div>`}
+      </div>`).join("")).join("");
+  }
+  function collectLoads() {
+    const out = {};
+    for (const it of LOAD_ITEMS) {
+      const has = qYes(it.key);
+      if (it.type === "note") { out[it.key] = { has }; continue; }
+      const count = parseInt(qv(`q_${it.key}Count`), 10) || 0;
+      if (it.type === "hpw") {
+        out[it.key] = { has, count, units: [...document.querySelectorAll(`#q_${it.key}Rows .loadrow`)]
+          .map((r) => ({ v: (r.querySelector("input")?.value || "").trim(), u: r.querySelector("select")?.value || "W" }))
+          .filter((x) => x.v) };
+      } else {
+        out[it.key] = { has, count, [it.type === "hp" ? "hp" : "watts"]:
+          [...document.querySelectorAll(`#q_${it.key}Rows input`)].map((i) => i.value.trim()).filter(Boolean) };
+      }
+    }
+    return out;
+  }
+  renderLoads();
+  const handleLoads = (e) => {
+    const t = e.target;
+    if (t.matches('input[type="radio"][name^="q_"]')) {
+      const key = t.name.slice(2), on = t.value === "yes";
+      const block = $(`q_${key}Block`), note = $(`q_${key}Note`);
+      if (block) block.hidden = !on;
+      if (note) note.hidden = !on;
+    } else if (t.matches('input[type="number"][id^="q_"][id$="Count"]')) {
+      const key = t.id.slice(2, -5);
+      const item = LOAD_ITEMS.find((x) => x.key === key);
+      const box = $(`q_${key}Rows`);
+      if (item && box) {
+        const n = Math.max(0, Math.min(20, parseInt(t.value, 10) || 0));
+        let h = "";
+        for (let i = 1; i <= n; i++) h += loadRowHTML(item, i);
+        box.innerHTML = h;
+      }
+    }
+  };
+  $("qLoadsCtn")?.addEventListener("change", handleLoads);
+  $("qLoadsCtn")?.addEventListener("input", handleLoads);
+  $("qFloors")?.addEventListener("change", () => {
+    const w = $("qFloorsOtherWrap"); if (w) w.hidden = $("qFloors")?.value !== "Other";
+  });
+  $("qBillFile")?.addEventListener("change", () => {
+    const f = $("qBillFile").files?.[0];
+    const el = $("qBillPreviewEl");
+    if (el) el.textContent = f ? `Chosen: ${f.name} (${Math.round(f.size / 1024)} KB)` : "No file chosen. Either the amount or a file helps us size your system.";
+  });
+
+  async function uploadBillFile(file) {
+    if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
+    try {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const isPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name);
+      const blob = isPdf ? file : await (await fetch(await compressPhoto(file))).blob();
+      const ext = isPdf ? "pdf" : "jpg";
+      const path = `bill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await sb.storage.from("ticket-photos").upload(path, blob, { contentType: isPdf ? "application/pdf" : "image/jpeg" });
+      if (error) return null;
+      const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
+      return data?.publicUrl || null;
+    } catch { return null; }
+  }
+
   const quoteForm = $("quoteForm");
   if (quoteForm) quoteForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const row = {
-      name: ($("quoteNameInput")?.value || "").trim(),
-      contact: ($("quoteContactInput")?.value || "").trim(),
-      service: ($("quoteServiceInput")?.value || "").trim(),
-      details: ($("quoteDetailsInput")?.value || "").trim(),
-      budget: ($("quoteBudgetInput")?.value || "").trim(),
-    };
-    if (!row.name || !row.contact || !row.details) { log("quote: fill name, contact, details first."); return; }
+    const fullName = qv("qFullName"), mobile = qv("qMobile");
+    if (!fullName || !mobile) { log("quote: fill full name and mobile number first."); return; }
+    const btn = $("quoteSubmitBtn");
     try {
+      if (btn) btn.disabled = true;
+      if ($("quoteNoteEl")) $("quoteNoteEl").textContent = "Sending…";
+      const billFile = $("qBillFile")?.files?.[0] || null;
+      const billUrl = billFile ? await uploadBillFile(billFile) : null;
+      const form = {
+        fullName, mobile, email: qv("qEmail"),
+        address: { city: qv("qCity"), municipality: qv("qMunicipality"), barangay: qv("qBarangay"), street: qv("qStreet") },
+        billAmount: qv("qBillAmount"),
+        billFile: billFile ? billFile.name : "",
+        billUrl: billUrl || "",
+        propertyType: $("qProperty")?.value || "Residential",
+        usage: $("qUsage")?.value || "Daytime",
+        floors: $("qFloors")?.value || "1-storey",
+        floorsOther: qv("qFloorsOther"),
+        loads: collectLoads(),
+      };
+      const email = form.email ? ` / ${form.email}` : "";
+      const row = {
+        name: fullName,
+        contact: `${mobile}${email}`,
+        service: form.propertyType,
+        details: JSON.stringify(form),
+        budget: form.billAmount,
+      };
       const saved = await saveQuote(cfg, row);
-      if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received. We will reply within 24 hours.`;
-      log(`quote ${saved.id} saved (${saved.where}).`);
+      if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received${billUrl ? " with bill file" : ""}. We will reply within 24 hours.`;
+      log(`quote ${saved.id} saved (${saved.where}${billUrl ? ", bill uploaded" : ""}).`);
+      quoteForm.reset();
+      renderLoads();
+      const fw = $("qFloorsOtherWrap"); if (fw) fw.hidden = true;
+      const bp = $("qBillPreviewEl"); if (bp) bp.textContent = "No file chosen. Either the amount or a file helps us size your system.";
       refreshTrack();
-    } catch (e) { log("quote: " + (e.message || e)); }
+    } catch (e2) { log("quote: " + (e2.message || e2)); }
+    finally { if (btn) btn.disabled = false; }
   });
 
   on("warrantyCheckBtn", () => {
