@@ -144,7 +144,13 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .projimg { width: 100%; border-radius: 12px; display: block; }
 /* Media protection: discourage casual saving of photos/videos (right-click, long-press, drag). */
 img, video { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-img { -webkit-user-drag: none; }
+img { -webkit-user-drag: none; pointer-events: none; }
+.vidwrap { position: relative; margin-top: 10px; }
+.vidwrap .projvid { margin-top: 0; width: 100%; }
+.vidui { position: absolute; left: 10px; bottom: 14px; display: flex; gap: 8px; }
+.vidplay, .vidmute { width: 42px; height: 42px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 1rem; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.35); color: #fff; }
+.vidprog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.2); border-radius: 0 0 12px 12px; overflow: hidden; }
+.vidprog i { display: block; height: 100%; width: 0; background: var(--accent); }
 .speclist { margin: 8px 0 0; padding-left: 20px; color: var(--text); font-size: 0.92rem; line-height: 1.7; }
 .speclist li { margin-top: 2px; }
 .speclist li::marker { color: var(--accent); }

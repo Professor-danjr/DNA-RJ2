@@ -243,6 +243,20 @@ async function boot() {
       n.querySelectorAll?.("img").forEach((i) => { i.draggable = false; });
     }
   }).observe(document.body, { childList: true, subtree: true });
+  // Custom project-video controls (no native controls = no browser Download menu).
+  const pv = $("projectVideoSlot"), pp = $("projectVideoPlayBtn"), pm = $("projectVideoMuteBtn"), pf = $("projectVideoProgFill");
+  const syncPv = () => {
+    if (pp) pp.textContent = pv && pv.paused ? "▶" : "❚❚";
+    if (pm) pm.textContent = pv && pv.muted ? "🔇" : "🔊";
+  };
+  if (pv) {
+    pv.addEventListener("click", () => { if (pv.paused) pv.play().catch(() => {}); else pv.pause(); });
+    pv.addEventListener("play", syncPv); pv.addEventListener("pause", syncPv);
+    pv.addEventListener("timeupdate", () => { if (pf && pv.duration) pf.style.width = (pv.currentTime / pv.duration * 100) + "%"; });
+    syncPv();
+  }
+  on("projectVideoPlayBtn", () => { if (!pv) return; if (pv.paused) pv.play().catch(() => {}); else pv.pause(); });
+  on("projectVideoMuteBtn", () => { if (!pv) return; pv.muted = !pv.muted; syncPv(); });
   log("ready. Company profile loaded.");
   refreshTrack();
 
