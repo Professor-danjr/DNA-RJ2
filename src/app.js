@@ -178,11 +178,11 @@ function initTabs() {
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-// Status pills: pending/open = red, processing = blue, resolved = green,
+// Status pills: pending/open = red, processing = blue, resolved/done = green,
 // anything else = gray. Same pill style as CERTIFIED.
 const statusPill = (s) => {
   const v = String(s ?? "").toLowerCase();
-  if (v === "resolved") return `<span class="badge cert">RESOLVED</span>`;
+  if (v === "resolved" || v === "done") return `<span class="badge cert">${esc(v.toUpperCase())}</span>`;
   if (v === "processing") return `<span class="badge blue">PROCESSING</span>`;
   if (v === "pending" || v === "open") return `<span class="badge red">${esc(v.toUpperCase())}</span>`;
   return `<span class="badge not">${esc(v.toUpperCase() || "—")}</span>`;
@@ -214,6 +214,12 @@ function formatLoads(loads) {
     else if (Array.isArray(it.units) && it.units.length) detail = it.units.map((u) => `${u.v} ${u.u}`).join(", ");
     else if (it.count) detail = `${it.count} unit(s)`;
     rows.push(`<div class="kv"><b>${esc(label)}</b><span>${esc(detail)}</span></div>`);
+  }
+  if (Array.isArray(loads.custom)) {
+    for (const c of loads.custom) {
+      if (!c || (!c.name && !c.v)) continue;
+      rows.push(`<div class="kv"><b>${esc(c.name || "Custom appliance")}</b><span>${esc(`${c.qty || 1} unit(s)${c.v ? ": " + c.v + " " + (c.u || "W") : ""}`)}</span></div>`);
+    }
   }
   return rows.length ? rows.join("") : "None listed (optional).";
 }
@@ -250,7 +256,7 @@ async function refreshTrack() {
   try {
     const { quotes, tickets } = await listMine(cfg);
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
-    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} — ${esc(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
+    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
       return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
@@ -273,7 +279,7 @@ async function refreshProcess() {
     if (q.error) throw q.error;
     if (t.error) throw t.error;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
-    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
     if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
@@ -538,7 +544,19 @@ async function boot() {
               <label class="fld">Number of ${it.plural}<input type="number" id="q_${it.key}Count" min="1" max="20" inputmode="numeric" placeholder="e.g. 1" /></label>
               <div id="q_${it.key}Rows"></div>
             </div>`}
-      </div>`).join("")).join("");
+      </div>`).join("")).join("")
+    + `<div class="loadcat">Custom appliances</div>`
+    + `<p class="hint">Not on the list? Add your own appliance below — same process: name, how many, and HP or Wattage.</p>`
+    + `<div id="qCustomRows"></div>`
+    + `<div class="row"><button type="button" id="qCustomAddBtn">+ Add appliance</button></div>`;
+  }
+  function customRowHTML() {
+    return `<div class="loadrow customrow">`
+      + `<input type="text" class="cq-name" placeholder="Appliance name, e.g. Air fryer" aria-label="Custom appliance name" />`
+      + `<input type="number" class="cq-qty" min="1" max="20" inputmode="numeric" placeholder="Qty" aria-label="Quantity" value="1" />`
+      + `<input type="text" class="cq-val" inputmode="decimal" placeholder="e.g. 150" aria-label="HP or wattage value" />`
+      + `<select class="cq-unit" aria-label="Unit"><option value="W" selected>W</option><option value="HP">HP</option></select>`
+      + `<button type="button" class="cq-del" aria-label="Remove appliance">✕</button></div>`;
   }
   function collectLoads() {
     const out = {};
@@ -555,6 +573,12 @@ async function boot() {
           [...document.querySelectorAll(`#q_${it.key}Rows input`)].map((i) => i.value.trim()).filter(Boolean) };
       }
     }
+    out.custom = [...document.querySelectorAll(`#qCustomRows .customrow`)].map((r) => ({
+      name: (r.querySelector(".cq-name")?.value || "").trim(),
+      qty: Math.max(1, Math.min(20, parseInt(r.querySelector(".cq-qty")?.value, 10) || 1)),
+      v: (r.querySelector(".cq-val")?.value || "").trim(),
+      u: r.querySelector(".cq-unit")?.value || "W",
+    })).filter((c) => c.name || c.v);
     return out;
   }
   renderLoads();
@@ -579,6 +603,14 @@ async function boot() {
   };
   $("qLoadsCtn")?.addEventListener("change", handleLoads);
   $("qLoadsCtn")?.addEventListener("input", handleLoads);
+  $("qLoadsCtn")?.addEventListener("click", (e) => {
+    if (e.target.closest("#qCustomAddBtn")) {
+      const box = $("qCustomRows");
+      if (box) { box.insertAdjacentHTML("beforeend", customRowHTML()); box.lastElementChild?.querySelector(".cq-name")?.focus(); }
+    } else if (e.target.closest(".cq-del")) {
+      e.target.closest(".customrow")?.remove();
+    }
+  });
   $("qFloors")?.addEventListener("change", () => {
     const w = $("qFloorsOtherWrap"); if (w) w.hidden = $("qFloors")?.value !== "Other";
   });
