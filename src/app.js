@@ -22,7 +22,7 @@ let livekitSession = null;
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
-const DEVELOPER_EMAILS = [];
+const DEVELOPER_EMAILS = ["danilojresportuno@gmail.com"];
 function isDeveloper(user) {
   if (adminUnlocked || isAdminQuery()) return true;
   const em = (user?.email || "").toLowerCase();
