@@ -87,4 +87,16 @@ create policy "open insert tickets" on tickets for insert with check (true);
 create policy "open read tickets" on tickets for select using (true);
 create policy "open delete tickets" on tickets for delete using (true);
 create policy "open update tickets" on tickets for update using (true) with check (true);
+create table if not exists clients (
+  email text primary key,
+  user_id uuid,
+  is_certified boolean default false,
+  certified_at timestamptz,
+  created_at timestamptz default now()
+);
+alter table clients enable row level security;
+create policy "open insert clients" on clients for insert with check (true);
+create policy "open read clients" on clients for select using (true);
+create policy "open update clients" on clients for update using (true) with check (true);
+create policy "open delete clients" on clients for delete using (true);
 `;

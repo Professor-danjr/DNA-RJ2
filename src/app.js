@@ -139,6 +139,7 @@ function selectTab(btn, focusIt) {
   });
   if (focusIt) btn.focus();
   if (btn.dataset.page === "trackPageEl") refreshTrack();
+  if (btn.dataset.page === "supportPageEl") refreshSupportGate();
 }
 
 function initTabs() {
@@ -252,6 +253,40 @@ async function refreshProcess() {
   }
 }
 
+async function refreshLedger() {
+  const le = $("ledgerEl");
+  if (!le) return;
+  try {
+    const { getSupabase } = await import("./supabase-client.js");
+    const sb = await getSupabase(cfg);
+    le.textContent = "Loading…";
+    const { data, error } = await sb.from("clients").select("*").order("created_at", { ascending: false }).limit(100);
+    if (error) throw error;
+    le.innerHTML = data.length ? data.map((r) => `<div class="t"><b>${esc(r.email)}</b><span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span><div class="row"><button type="button" data-email="${esc(r.email)}" data-act="ledger-cert">Certify</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-del">Delete</button></div></div>`).join("") : "No clients yet.";
+  } catch (e) {
+    const msg = "Ledger: " + (e.message || e);
+    le.textContent = msg;
+    log(msg);
+  }
+}
+
+async function refreshSupportGate() {
+  const el = $("supportGateEl");
+  if (!el) return;
+  try {
+    const { getSupabase } = await import("./supabase-client.js");
+    const sb = await getSupabase(cfg);
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session?.user) { el.textContent = "Log in with your account to report an issue (Profile tab)."; return; }
+    if (isDeveloper(session.user)) { el.textContent = `Signed in as ${session.user.email} (developer).`; return; }
+    const { data, error } = await sb.from("clients").select("is_certified").eq("email", session.user.email).single();
+    if (error && error.code !== "PGRST116") throw error;
+    el.textContent = data?.is_certified
+      ? `Verified client: ${session.user.email}.`
+      : "Your account is not yet certified — reporting unlocks after DNA-RJ2 verifies your installation.";
+  } catch { el.textContent = "Account verification unavailable — please try again later."; }
+}
+
 function fileToDataUrl(file) {
   return new Promise((res, rej) => {
     const r = new FileReader();
@@ -335,6 +370,30 @@ async function boot() {
   }
   on("projectVideoPlayBtn", () => { if (!pv) return; if (pv.paused) pv.play().catch(() => {}); else pv.pause(); });
   on("projectVideoMuteBtn", () => { if (!pv) return; pv.muted = !pv.muted; syncPv(); });
+  // Project photo slider: swipe + dots.
+  const psl = $("projectSlidesEl"), pdt = $("projectDotsEl"), psw = $("projectSliderEl");
+  if (psl && pdt && psw) {
+    const n = psl.children.length;
+    let pi = 0, tx = 0;
+    const dots = [];
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement("button");
+      d.type = "button"; d.className = "dot" + (i === 0 ? " on" : "");
+      d.setAttribute("aria-label", "Photo " + (i + 1));
+      d.addEventListener("click", () => goSlide(i));
+      pdt.appendChild(d); dots.push(d);
+    }
+    const goSlide = (i) => {
+      pi = Math.max(0, Math.min(n - 1, i));
+      psl.style.transform = `translateX(${-pi * 100}%)`;
+      dots.forEach((d, k) => d.classList.toggle("on", k === pi));
+    };
+    psw.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+    psw.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - tx;
+      if (Math.abs(dx) > 40) goSlide(pi + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  }
   log("ready. Company profile loaded.");
   refreshTrack();
 
@@ -535,6 +594,34 @@ async function boot() {
   const supportForm = $("supportForm");
   if (supportForm) supportForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    // Certified-client gate: login required, and only certified clients (or developers) can file reports.
+    try {
+      const { getSupabase: gsGate } = await import("./supabase-client.js");
+      const sbGate = await gsGate(cfg);
+      const { data: { session: gateSession } } = await sbGate.auth.getSession();
+      if (!gateSession?.user) {
+        if ($("supportNoteEl")) $("supportNoteEl").textContent = "Please log in with your account first (Profile tab). Only logged-in clients can report issues.";
+        return;
+      }
+      if (!isDeveloper(gateSession.user)) {
+        let certRow = null, certErr = null;
+        try {
+          const r = await sbGate.from("clients").select("is_certified").eq("email", gateSession.user.email).single();
+          certRow = r.data; certErr = r.error;
+        } catch (ce) { certErr = ce; }
+        if (certErr && certErr.code !== "PGRST116") {
+          if ($("supportNoteEl")) $("supportNoteEl").textContent = "Account verification is unavailable right now — please try again later.";
+          return;
+        }
+        if (!certRow?.is_certified) {
+          if ($("supportNoteEl")) $("supportNoteEl").textContent = "Only certified/verified clients can report issues. Your account is not yet certified — please contact DNA-RJ2 after your installation.";
+          return;
+        }
+      }
+    } catch (ge) {
+      if ($("supportNoteEl")) $("supportNoteEl").textContent = "Account check failed — please try again.";
+      return;
+    }
     const row = {
       name: ($("supportNameInput")?.value || "").trim(),
       contact: ($("supportContactInput")?.value || "").trim(),
@@ -580,15 +667,39 @@ async function boot() {
   on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
 
   on("processRefreshBtn", refreshProcess);
+  on("ledgerRefreshBtn", refreshLedger);
   $("trackPageEl")?.addEventListener("click", async (e) => {
     const b = e.target.closest?.("[data-act]");
     if (!b) return;
     const [kind, ...rest] = (b.dataset.act || "").split("-");
     const act = rest.join("-"), id = b.dataset.pid;
-    if (!kind || !act || !id) return;
+    if (!kind || !act || (!id && !b.dataset.email)) return;
     if (act === "view") {
       const d = document.getElementById("det-" + id);
       if (d) { d.hidden = !d.hidden; b.textContent = d.hidden ? "View details" : "Hide"; }
+      return;
+    }
+    if (kind === "ledger") {
+      const em = b.dataset.email;
+      if (!em) return;
+      try {
+        b.disabled = true;
+        const { getSupabase } = await import("./supabase-client.js");
+        const sb = await getSupabase(cfg);
+        if (act === "del") {
+          const { error, data } = await sb.from("clients").delete().eq("email", em).select("email");
+          if (error) throw error;
+          if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
+        } else if (act === "cert" || act === "uncert") {
+          const { error, data } = await sb.from("clients").update(act === "cert"
+            ? { is_certified: true, certified_at: new Date().toISOString() }
+            : { is_certified: false, certified_at: null }).eq("email", em).select("email");
+          if (error) throw error;
+          if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
+        } else return;
+        log(`ledger: ${em} -> ${act}.`);
+        refreshLedger();
+      } catch (err) { log("ledger: " + (err.message || err)); b.disabled = false; }
       return;
     }
     const tbl = kind === "q" ? "quotes" : "tickets";
@@ -630,6 +741,16 @@ async function boot() {
       if (pg) { const was = pg.hidden; pg.hidden = !isDeveloper(user); if (!pg.hidden && was) refreshProcess(); }
       const mr = $("myRequestsGroupEl");
       if (mr) mr.hidden = isDeveloper(user);
+      const lg = $("ledgerGroupEl");
+      if (lg) { const was = lg.hidden; lg.hidden = !isDeveloper(user); if (!lg.hidden && was) refreshLedger(); }
+      if (user?.email) {
+        try {
+          const { getSupabase: gsu } = await import("./supabase-client.js");
+          const sbu = await gsu(cfg);
+          await sbu.from("clients").upsert({ email: user.email, user_id: user.id }, { onConflict: "email" });
+        } catch {}
+      }
+      refreshSupportGate();
       if (!refreshAuth.subscribed) {
         refreshAuth.subscribed = true;
         sb.auth.onAuthStateChange(() => refreshAuth());
