@@ -20,6 +20,9 @@ const gotoTab = (pageId) => {
 
 let cfg = loadConfig();
 let livekitSession = null;
+let myEmail = null; // signed-in account email (set by refreshAuth)
+let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
+const APP_VERSION = "v77";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -259,6 +262,7 @@ function ticketDetailsHTML(r) {
 async function refreshTrack() {
   try {
     const { quotes, tickets } = await listMine(cfg);
+    lastMine = { quotes, tickets }; // snapshot for owned-record presence + invites
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
     if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span>${q.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(q.id)}" data-ckind="q">📞 Join video call</button></div>` : ""}</div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
@@ -286,8 +290,8 @@ async function refreshProcess() {
     if (q.error) throw q.error;
     if (t.error) throw t.error;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
-    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
-    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
     if (qe) qe.textContent = msg;
@@ -391,6 +395,7 @@ async function uploadPhotosToSupabase(photos) {
 let booted = false;
 async function boot() {
   if (booted) return; booted = true;
+  log("app " + APP_VERSION + " booted.");
   initTabs();
   initScrollAutoplay();
   tickClock(); setInterval(tickClock, 10000);
@@ -684,12 +689,18 @@ async function boot() {
         loads: collectLoads(),
       };
       const email = form.email ? ` / ${form.email}` : "";
+      let ownerEmail = form.email || null;
+      try {
+        const { getSupabase: gsq } = await import("./supabase-client.js");
+        ownerEmail = (await (await gsq(cfg)).auth.getSession()).data?.session?.user?.email || form.email || null;
+      } catch {}
       const row = {
         name: fullName,
         contact: `${mobile}${email}`,
         service: form.propertyType,
         details: JSON.stringify(form),
         budget: form.billAmount,
+        owner_email: ownerEmail,
       };
       const saved = await saveQuote(cfg, row);
       if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received${billUrl ? " with bill file" : ""}. We will reply within 24 hours.`;
@@ -715,6 +726,7 @@ async function boot() {
   if (supportForm) supportForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     // Certified-client gate: login required, and only certified clients (or developers) can file reports.
+    let gateEmail = null;
     try {
       const { getSupabase: gsGate } = await import("./supabase-client.js");
       const sbGate = await gsGate(cfg);
@@ -723,6 +735,7 @@ async function boot() {
         if ($("supportNoteEl")) $("supportNoteEl").textContent = "Please log in with your account first (Profile tab). Only logged-in clients can report issues.";
         return;
       }
+      gateEmail = gateSession.user.email;
       if (!isDeveloper(gateSession.user)) {
         let certRow = null, certErr = null;
         try {
@@ -747,6 +760,7 @@ async function boot() {
       contact: ($("supportContactInput")?.value || "").trim(),
       serial: ($("supportSerialInput")?.value || "").trim(),
       issue: ($("supportIssueInput")?.value || "").trim(),
+      owner_email: gateEmail, // stamped: links this ticket to the client on any device
     };
     if (!row.name || !row.contact || !row.issue) { log("ticket: fill name, contact, issue first."); return; }
     // Modern non-cancelable submit progress: staged bar until fully submitted.
@@ -872,10 +886,27 @@ async function boot() {
   // Client presence heartbeat: while the client views Track, mark their
   // device-filed processing records as seen-now so the developer in the call
   // sees a live "Client online". Ownership-safe (device records only).
+  // Rooms I own: device-filed records + Supabase records stamped with my email.
+  // Device covers logged-out filers; owner_email covers any device I'm signed in on.
+  function myCallRooms(processingOnly) {
+    const map = new Map();
+    const put = (kind, id, status) => {
+      if (!id) return;
+      if (processingOnly && status !== "processing") return;
+      map.set("dna-" + id, { kind, id });
+    };
+    for (const r of deviceRecords()) put(r.kind, r.id, r.status);
+    const em = (myEmail || "").toLowerCase();
+    if (em) {
+      for (const q of lastMine.quotes) if ((q.owner_email || "").toLowerCase() === em) put("q", q.id, q.status);
+      for (const t of lastMine.tickets) if ((t.owner_email || "").toLowerCase() === em) put("t", t.id, t.status);
+    }
+    return [...map.values()];
+  }
   async function heartbeatMyCalls() {
     try {
       if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
-      const mine = deviceRecords(); // any status: presence first, invites stay processing-only
+      const mine = myCallRooms(false); // any status: presence first, invites stay processing-only
       if (!mine.length) return;
       const { getSupabase: gs } = await import("./supabase-client.js");
       const sb = await gs(cfg);
@@ -916,7 +947,7 @@ async function boot() {
     try {
       if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
       if (invSheetOpen || document.querySelector(".callov")) return;
-      const mine = deviceRecords().filter((r) => r.status === "processing");
+      const mine = myCallRooms(true); // processing owned records only
       if (!mine.length) return;
       const { getSupabase: gs } = await import("./supabase-client.js");
       const sb = await gs(cfg);
@@ -1009,6 +1040,7 @@ async function boot() {
       if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
       if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
+    myEmail = user?.email || null;
       const dev = isDeveloper(user);
       if (dev && !adminUnlocked) { adminUnlocked = true; applyAdmin(); } // devs always see Backend keys + System log
       if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = !dev;

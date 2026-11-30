@@ -72,7 +72,8 @@ create table if not exists quotes (
   id text primary key,
   created_at timestamptz default now(),
   status text default 'pending',
-  name text, contact text, service text, details text, budget text
+  name text, contact text, service text, details text, budget text,
+  owner_email text
 );
 create table if not exists tickets (
   id text primary key,
@@ -80,8 +81,11 @@ create table if not exists tickets (
   status text default 'pending',
   name text, contact text, issue text, serial text,
   photos jsonb default '[]',
-  videos jsonb default '[]'
+  videos jsonb default '[]',
+  owner_email text
 );
+alter table quotes add column if not exists owner_email text;
+alter table tickets add column if not exists owner_email text;
 alter table tickets add column if not exists photos jsonb default '[]';
 -- Photo storage (public bucket for ticket photos)
 insert into storage.buckets (id, name, public) values ('ticket-photos', 'ticket-photos', true) on conflict (id) do nothing;
