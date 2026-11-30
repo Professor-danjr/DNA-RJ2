@@ -101,6 +101,12 @@ button[aria-disabled="true"] { opacity: 0.6; }
 .svc.hot .svcnum, .svc.hot b { color: #fff; }
 .svc.hot span { color: rgba(255, 255, 255, 0.75); }
 .svc.hot .svcplus { color: rgba(255, 255, 255, 0.8); }
+/* Developer menu cards on the Track page — tap a card to open that section. */
+.menucard { position: relative; display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 40px 14px 14px; margin-top: 10px; cursor: pointer; }
+#devMenuGroupEl .menucard:first-of-type { margin-top: 0; }
+.menucard b { display: block; font-size: 0.95rem; margin-top: 8px; }
+.menucard .desc { color: var(--sub); font-size: 0.8rem; line-height: 1.55; font-weight: 400; }
+.menucard .svcplus { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 1.5rem; font-weight: 400; }
 .searchbar { display: flex; gap: 8px; align-items: center; background: var(--fill); border-radius: 10px; padding: 10px 12px; color: var(--sub); }
 .foot { color: var(--sub); font-size: 0.85rem; margin: 12px 4px 0; line-height: 1.6; }
 .fld { display: block; font-size: 0.88rem; font-weight: 600; margin-top: 12px; }
@@ -144,6 +150,7 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .log { white-space: pre-wrap; word-break: break-word; font-size: 0.8rem; color: inherit; margin: 8px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.6; }
 .photorow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .photorow img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.photorow video { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: #000; }
 .tracklist { font-size: 0.88rem; color: var(--sub); line-height: 1.6; }
 .tracklist .t { background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; color: var(--text); }
 .tracklist .t img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; margin: 6px 6px 0 0; }

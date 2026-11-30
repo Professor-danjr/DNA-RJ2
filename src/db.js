@@ -70,7 +70,8 @@ create table if not exists tickets (
   created_at timestamptz default now(),
   status text default 'pending',
   name text, contact text, issue text, serial text,
-  photos jsonb default '[]'
+  photos jsonb default '[]',
+  videos jsonb default '[]'
 );
 alter table tickets add column if not exists photos jsonb default '[]';
 -- Photo storage (public bucket for ticket photos)

@@ -11,7 +11,7 @@ Tabs:
 
 Supabase SQL (SQL Editor > Run):
 create table if not exists quotes (id text primary key, created_at timestamptz default now(), status text default 'pending', name text, contact text, service text, details text, budget text);
-create table if not exists tickets (id text primary key, created_at timestamptz default now(), status text default 'pending', name text, contact text, issue text, serial text);
+create table if not exists tickets (id text primary key, created_at timestamptz default now(), status text default 'pending', name text, contact text, issue text, serial text, photos jsonb default '[]', videos jsonb default '[]');
 Enable RLS + open insert/select policies for demo (see src/db.js tablesSQL).
 
 Edit company info: src/company.js only.

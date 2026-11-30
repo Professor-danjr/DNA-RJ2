@@ -53,8 +53,10 @@
 <label class="fld">Mobile or email<input type="text" id="supportContactInput" placeholder="09xx xxx xxxx" autocomplete="off" inputmode="tel" required data-error="supportContactErr" /><span class="error-msg" id="supportContactErr"><span role="img" aria-label="Error">✕</span> Contact is required.</span></label>
 <label class="fld">Unit serial<input type="text" id="supportSerialInput" placeholder="Inverter or panel serial" autocomplete="off" /></label>
 <label class="fld">Issue<textarea id="supportIssueInput" rows="3" placeholder="Inverter error, low output, when it started" required data-error="supportIssueErr"></textarea><span class="error-msg" id="supportIssueErr"><span role="img" aria-label="Error">✕</span> Describe the issue.</span></label>
-<label class="fld">Photos (optional)<input type="file" id="supportPhotoInput" accept="image/*" multiple /></label>
+<label class="fld">Photos (optional, up to 3)<input type="file" id="supportPhotoInput" accept="image/*" multiple /></label>
 <div class="photorow" id="supportPhotoPreviewEl"></div>
+<label class="fld">Videos (optional, up to 2)<input type="file" id="supportVideoInput" accept="video/*" multiple /></label>
+<div class="photorow" id="supportVideoPreviewEl"></div>
 <div class="row"><button class="primary" id="supportSubmitBtn">Report issue</button></div>
 <small class="muted" id="supportNoteEl">Our team will reply within 24 hours. You can follow it in the Track tab.</small>
 </form>
@@ -76,9 +78,10 @@
 </div></div>
 </section>
 <section class="page" role="tabpanel" id="trackPageEl" aria-labelledby="tab-track" hidden>
+<div class="group" id="devMenuGroupEl" hidden><div class="group-title">Developer</div><div class="cell col"><button type="button" class="menucard" data-devview="process"><span class="svcnum">01</span><b>Process requests</b><span class="desc">Review and update all quotes &amp; tickets</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="ledger"><span class="svcnum">02</span><b>Client ledger</b><span class="desc">Certify clients for Report an Issue</span><span class="svcplus">›</span></button></div></div>
 <div class="group" id="myRequestsGroupEl"><div class="group-title">My requests</div><div class="cell col"><div class="row" style="margin-top:0"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div><div class="cell-title" style="margin-top:8px">Quotes</div><div id="trackQuotesEl" class="tracklist">No quotes yet.</div><div class="cell-title" style="margin-top:8px">Tickets</div><div id="trackTicketsEl" class="tracklist">No tickets yet.</div></div></div>
-<div class="group" id="processGroupEl" hidden><div class="group-title">Process requests (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button id="processRefreshBtn">Refresh all</button></div><div class="cell-title" style="margin-top:8px">All quotes</div><div id="processQuotesEl" class="tracklist">No quotes.</div><div class="cell-title" style="margin-top:8px">All tickets</div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
-<div class="group" id="ledgerGroupEl" hidden><div class="group-title">Client ledger (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button id="ledgerRefreshBtn">Refresh</button></div><div class="cell-sub">Every signed-up account appears here. Certify a client after DNA-RJ2 installs their system — only certified clients can use Report an Issue.</div><div id="ledgerEl" class="tracklist">No clients yet.</div></div></div>
+<div class="group" id="processGroupEl" hidden><div class="group-title">Process requests (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processRefreshBtn">Refresh all</button></div><div class="cell-title" style="margin-top:8px">All quotes</div><div id="processQuotesEl" class="tracklist">No quotes.</div><div class="cell-title" style="margin-top:8px">All tickets</div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
+<div class="group" id="ledgerGroupEl" hidden><div class="group-title">Client ledger (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="ledgerRefreshBtn">Refresh</button></div><div class="cell-sub">Every signed-up account appears here. Certify a client after DNA-RJ2 installs their system — only certified clients can use Report an Issue.</div><div id="ledgerEl" class="tracklist">No clients yet.</div></div></div>
 <div class="group" id="adminLogGroupEl" hidden><div class="group-title">System log</div><div class="cell col"><pre class="log" id="logEl"></pre></div></div>
 </section>
 <section class="page" role="tabpanel" id="profilePageEl" aria-labelledby="tab-profile" hidden>

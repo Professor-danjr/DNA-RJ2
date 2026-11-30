@@ -188,6 +188,7 @@ const statusPill = (s) => {
   return `<span class="badge not">${esc(v.toUpperCase() || "—")}</span>`;
 };
 const safePhoto = (u) => (typeof u === "string" && /^(https?:|data:image\/)/.test(u) ? u : "");
+const safeVideo = (u) => (typeof u === "string" && /^https?:/.test(u) ? u : "");
 
 function quoteSummary(q) {
   try {
@@ -244,12 +245,14 @@ function quoteDetailsHTML(r) {
 function ticketDetailsHTML(r) {
   const kv = (k, v) => `<div class="kv"><b>${k}</b><span>${v}</span></div>`;
   const ph = Array.isArray(r.photos) ? r.photos.map(safePhoto).filter(Boolean) : [];
+  const vh = Array.isArray(r.videos) ? r.videos.map(safeVideo).filter(Boolean) : [];
   return kv("Name", esc(r.name || "—"))
     + kv("Contact", esc(r.contact || "—"))
     + kv("Serial", esc(r.serial || "—"))
     + kv("Issue", esc(r.issue || "—"))
     + kv("Submitted", esc(r.created_at ? new Date(r.created_at).toLocaleString() : "—"))
-    + (ph.length ? `<div class="kv"><b>Photos</b><span>${ph.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">View</a>`).join(" · ")}</span></div>` : "");
+    + (ph.length ? `<div class="kv"><b>Photos</b><span>${ph.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">View</a>`).join(" · ")}</span></div>` : "")
+    + (vh.length ? `<div class="kv"><b>Videos</b><span>${vh.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ")}</span></div>` : "");
 }
 
 async function refreshTrack() {
@@ -259,7 +262,8 @@ async function refreshTrack() {
     if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
-      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
+      const vh = Array.isArray(t.videos) ? t.videos.map(safeVideo).filter(Boolean).slice(0, 2).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ") : "";
+      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}</div>`;
     }).join("") : "No tickets yet.";
   } catch (e) { log("track: " + (e.message || e)); }
 }
@@ -345,6 +349,23 @@ async function compressPhoto(file) {
   c.width = w; c.height = h;
   c.getContext("2d").drawImage(img, 0, 0, w, h);
   return c.toDataURL("image/jpeg", 0.8);
+}
+async function uploadTicketVideos(files) {
+  if (!files.length || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
+  try {
+    const { getSupabase } = await import("./supabase-client.js");
+    const sb = await getSupabase(cfg);
+    const urls = [];
+    for (const f of files) {
+      const ext = ((f.name || "").split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+      const path = `tv${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await sb.storage.from("ticket-photos").upload(path, f, { contentType: f.type || "video/mp4" });
+      if (error) return null;
+      const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
+      if (data?.publicUrl) urls.push(data.publicUrl);
+    }
+    return urls.length ? urls : null;
+  } catch { return null; }
 }
 async function uploadPhotosToSupabase(photos) {
   if (!photos.length || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
@@ -731,11 +752,22 @@ async function boot() {
       let photos = [...document.querySelectorAll("#supportPhotoPreviewEl img")].map((i) => i.src).slice(0, 3);
       const urls = await uploadPhotosToSupabase(photos);
       if (urls) photos = urls;
-      const saved = await saveTicket(cfg, { ...row, photos });
-      if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${photos.length ? " with " + photos.length + " photo" + (photos.length > 1 ? "s" : "") : ""}. See Track tab.`;
-      log(`ticket ${saved.id} submitted (pending) (${saved.where}${photos.length ? ", " + photos.length + " photos" : ""}).`);
+      let videos = [];
+      if (ticketVideoFiles.length) {
+        const vu = await uploadTicketVideos(ticketVideoFiles);
+        if (vu) videos = vu;
+      }
+      const saved = await saveTicket(cfg, { ...row, photos, videos });
+      const parts = [];
+      if (photos.length) parts.push(photos.length + " photo" + (photos.length > 1 ? "s" : ""));
+      if (videos.length) parts.push(videos.length + " video" + (videos.length > 1 ? "s" : ""));
+      if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${parts.length ? " with " + parts.join(" and ") : ""}. See Track tab.`;
+      log(`ticket ${saved.id} submitted (pending) (${saved.where}${parts.length ? ", " + parts.join(" + ") : ""}).`);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
+      const vi = $("supportVideoInput"); if (vi) vi.value = "";
+      const vv = $("supportVideoPreviewEl"); if (vv) { vv.querySelectorAll("video").forEach((v) => { try { URL.revokeObjectURL(v.src); } catch {} }); vv.innerHTML = ""; }
+      ticketVideoFiles.length = 0;
       refreshTrack();
     } catch (e) { log("ticket: " + (e.message || e)); }
     finally { if (btn) btn.disabled = false; }
@@ -764,7 +796,17 @@ async function boot() {
 
   on("processRefreshBtn", refreshProcess);
   on("ledgerRefreshBtn", refreshLedger);
+  // Developer Track menu: cards open Process / Ledger as sub-pages with Back.
+  function showDevView(name) {
+    if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = name !== "menu";
+    if ($("processGroupEl")) $("processGroupEl").hidden = name !== "process";
+    if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = name !== "ledger";
+    if (name === "process") refreshProcess();
+    if (name === "ledger") refreshLedger();
+  }
   $("trackPageEl")?.addEventListener("click", async (e) => {
+    const dv = e.target.closest?.("[data-devview]");
+    if (dv) { showDevView(dv.dataset.devview); return; }
     const b = e.target.closest?.("[data-act]");
     if (!b) return;
     const [kind, ...rest] = (b.dataset.act || "").split("-");
@@ -834,12 +876,17 @@ async function boot() {
       if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
       if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
-      const pg = $("processGroupEl");
-      if (pg) { const was = pg.hidden; pg.hidden = !isDeveloper(user); if (!pg.hidden && was) refreshProcess(); }
+      const dev = isDeveloper(user);
+      if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = !dev;
+      if (!dev) {
+        if ($("processGroupEl")) $("processGroupEl").hidden = true;
+        if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = true;
+      } else if (showDevView.lastDev !== true) {
+        showDevView("menu"); // fresh dev login -> start at cards menu
+      }
+      showDevView.lastDev = dev;
       const mr = $("myRequestsGroupEl");
-      if (mr) mr.hidden = isDeveloper(user);
-      const lg = $("ledgerGroupEl");
-      if (lg) { const was = lg.hidden; lg.hidden = !isDeveloper(user); if (!lg.hidden && was) refreshLedger(); }
+      if (mr) mr.hidden = dev;
       if (user?.email) {
         try {
           const { getSupabase: gsu } = await import("./supabase-client.js");
@@ -955,6 +1002,29 @@ async function boot() {
         if (prev) prev.innerHTML += `<img src="${d}" alt="" />`;
       } catch {}
     }
+  });
+
+  // Issue videos (optional, up to 2, 50MB each). Kept as Files and uploaded
+  // directly on submit — no dataURLs, so big videos never bloat memory.
+  const ticketVideoFiles = [];
+  const MAX_TICKET_VIDEOS = 2, MAX_TICKET_VIDEO_BYTES = 50 * 1024 * 1024;
+  const videoInput = $("supportVideoInput");
+  if (videoInput) videoInput.addEventListener("change", () => {
+    const prev = $("supportVideoPreviewEl");
+    ticketVideoFiles.length = 0;
+    if (prev) { prev.querySelectorAll("video").forEach((v) => { try { URL.revokeObjectURL(v.src); } catch {} }); prev.innerHTML = ""; }
+    const files = [...(videoInput.files || [])];
+    let skipped = 0;
+    for (const f of files) {
+      if (ticketVideoFiles.length >= MAX_TICKET_VIDEOS) break;
+      if (f.size > MAX_TICKET_VIDEO_BYTES) { skipped++; continue; }
+      ticketVideoFiles.push(f);
+      if (prev) {
+        const url = URL.createObjectURL(f);
+        prev.innerHTML += `<video src="${url}" muted playsinline preload="metadata" controls></video>`;
+      }
+    }
+    if (skipped && $("supportNoteEl")) $("supportNoteEl").textContent = `${skipped} video${skipped > 1 ? "s" : ""} skipped — 50MB max each.`;
   });
 
   on("registerBtn", async () => {
