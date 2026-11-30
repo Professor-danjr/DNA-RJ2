@@ -20,7 +20,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v85";
+const APP_VERSION = "v92";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -459,6 +459,15 @@ async function boot() {
     if (e.target?.closest?.("img, video")) e.preventDefault();
   });
   document.querySelectorAll("img").forEach((i) => { i.draggable = false; });
+  // Tap animation for the Messenger / Maps intent rows.
+  document.querySelectorAll(".msgrow").forEach((a) => {
+    a.addEventListener("click", () => {
+      a.classList.remove("tapped");
+      void a.offsetWidth; // restart the keyframe animation
+      a.classList.add("tapped");
+    });
+    a.addEventListener("animationend", () => a.classList.remove("tapped"));
+  });
   new MutationObserver((muts) => {
     for (const m of muts) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
@@ -501,10 +510,15 @@ async function boot() {
       d.addEventListener("click", () => go(i));
       dotsEl.appendChild(d); dots.push(d);
     }
+    const fitH = () => {
+      const c = slidesEl.children[pi];
+      if (c && c.offsetHeight > 0) slidesEl.style.height = c.offsetHeight + "px";
+    };
     const go = (i, auto) => {
       pi = Math.max(0, Math.min(n - 1, i));
       slidesEl.dataset.active = String(pi);
       slidesEl.style.transform = `translateX(${-pi * 100}%)`;
+      fitH();
       dots.forEach((d, k) => d.classList.toggle("on", k === pi));
       slidesEl.dispatchEvent(new CustomEvent("slidechange"));
       if (!auto) startAuto(); // manual nav restarts the auto countdown
@@ -535,9 +549,14 @@ async function boot() {
       });
     }
     startAuto();
+    fitH(); // box hugs the active slide (mixed photo ratios never stretch)
+    slidesEl.querySelectorAll("img").forEach((im) => { if (!im.complete) im.addEventListener("load", fitH); });
+    slidesEl.querySelectorAll("video").forEach((v) => { if (v.readyState < 1) v.addEventListener("loadedmetadata", fitH); });
+    window.addEventListener("resize", fitH);
     return go;
   };
   initSlider($("projectSliderEl"), $("projectSlidesEl"), $("projectDotsEl"), "Photo", { autoMs: 3000 });
+  initSlider($("projectRizalSliderEl"), $("projectRizalSlidesEl"), $("projectRizalDotsEl"), "Photo", { autoMs: 3000 });
   initSlider($("projectVideoSliderEl"), $("projectVideoSlidesEl"), $("projectVideoDotsEl"), "Video", { advanceOnEnded: true });
   log("ready. Company profile loaded.");
   refreshTrack();

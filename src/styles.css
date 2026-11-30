@@ -243,8 +243,19 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .tracklist .t { background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; color: var(--text); }
 .tracklist .t img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; margin: 6px 6px 0 0; }
 .projimg { width: 100%; border-radius: 12px; display: block; }
+.msgrow { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px 10px 10px; margin-left: -8px; margin-right: -8px; border-radius: 12px; text-decoration: none; color: inherit; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.12); transition: opacity .15s ease; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+.msgrow span { font-weight: 600; }
+.msgrow .go { margin-left: auto; font-style: normal; font-size: 26px; line-height: 1; opacity: .55; flex: 0 0 auto; }
+.msgrow:active { opacity: .55; }
+.msgrow.tapped { animation: msgtap .45s ease; }
+@keyframes msgtap {
+  0% { opacity: 1; }
+  30% { opacity: .55; background-color: rgba(var(--tap, 0, 132, 255), .2); }
+  100% { opacity: 1; }
+}
+.msglogo { width: 54px; height: 54px; border-radius: 50%; display: block; flex: 0 0 auto; }
 .slider { overflow: hidden; border-radius: 12px; }
-.slides { display: flex; transition: transform 0.3s ease; }
+.slides { display: flex; align-items: flex-start; transition: transform 0.3s ease, height 0.3s ease; }
 .slides .projimg { flex: 0 0 100%; border-radius: 0; }
 .slides .vslide { flex: 0 0 100%; min-width: 0; }
 .slides .vslide .vidwrap { margin-top: 0; }
