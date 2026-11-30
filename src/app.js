@@ -22,7 +22,7 @@ let cfg = loadConfig();
 let livekitSession = null;
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v79";
+const APP_VERSION = "v80";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -260,9 +260,14 @@ function ticketDetailsHTML(r) {
 }
 
 async function refreshTrack() {
+  if (refreshTrack.busy) return; refreshTrack.busy = true;
   try {
     const { quotes, tickets } = await listMine(cfg);
     lastMine = { quotes, tickets }; // snapshot for owned-record presence + invites
+    // 1s freshness WITHOUT screen flicker: skip re-render when nothing changed.
+    const sig = JSON.stringify([quotes, tickets]);
+    if (sig === refreshTrack._sig) { heartbeatMyCalls(); return; }
+    refreshTrack._sig = sig;
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
     if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span>${q.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(q.id)}" data-ckind="q">📞 Join video call</button></div>` : ""}</div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
@@ -271,13 +276,51 @@ async function refreshTrack() {
       const cj = ""; // client joins tickets via bottom-sheet invite only (no Join button here)
       return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}${cj}</div>`;
     }).join("") : "No tickets yet.";
-    heartbeatMyCalls(); // mark my processing records seen-now (dev sees live online)
+    heartbeatMyCalls(); // mark my owned records seen-now (dev sees live online)
   } catch (e) { log("track: " + (e.message || e)); }
+  finally { refreshTrack.busy = false; }
+}
+
+// Rooms I own: device-filed records + Supabase records stamped with my email.
+// Device covers logged-out filers; owner_email covers any device I'm signed in on.
+function myCallRooms(processingOnly) {
+  const map = new Map();
+  const put = (kind, id, status) => {
+    if (!id) return;
+    if (processingOnly && status !== "processing") return;
+    map.set("dna-" + id, { kind, id });
+  };
+  for (const r of deviceRecords()) put(r.kind, r.id, r.status);
+  const em = (myEmail || "").toLowerCase();
+  if (em) {
+    for (const q of lastMine.quotes) if ((q.owner_email || "").toLowerCase() === em) put("q", q.id, q.status);
+    for (const t of lastMine.tickets) if ((t.owner_email || "").toLowerCase() === em) put("t", t.id, t.status);
+  }
+  return [...map.values()];
+}
+
+// Client presence heartbeat: mark my owned rooms seen-now (dev sees live online).
+async function heartbeatMyCalls() {
+  try {
+    if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
+    const mine = myCallRooms(false); // any status: presence first, invites stay processing-only
+    if (!mine.length) return;
+    const { getSupabase: gs } = await import("./supabase-client.js");
+    const sb = await gs(cfg);
+    let em2 = null;
+    try { em2 = (await sb.auth.getSession()).data?.session?.user?.email || null; } catch {}
+    const now = new Date().toISOString();
+    await sb.from("call_rooms").upsert(mine.map((r) => ({
+      room: "dna-" + r.id, record_kind: r.kind, record_id: r.id,
+      client_email: em2, client_seen: now, updated_at: now,
+    })), { onConflict: "room" });
+  } catch {}
 }
 
 async function refreshProcess() {
   const qe = $("processQuotesEl"), te = $("processTicketsEl");
   if (!qe && !te) return;
+  if (refreshProcess.busy) return; refreshProcess.busy = true;
   try {
     const { getSupabase } = await import("./supabase-client.js");
     const sb = await getSupabase(cfg);
@@ -289,6 +332,10 @@ async function refreshProcess() {
     ]);
     if (q.error) throw q.error;
     if (t.error) throw t.error;
+    // 1s freshness WITHOUT screen flicker: skip re-render when nothing changed.
+    const sig = JSON.stringify([q.data, t.data]);
+    if (sig === refreshProcess._sig && qe?.innerHTML && te?.innerHTML) return;
+    refreshProcess._sig = sig;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
     if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
     if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
@@ -297,6 +344,7 @@ async function refreshProcess() {
     if (qe) qe.textContent = msg;
     log(msg);
   }
+  finally { refreshProcess.busy = false; }
 }
 
 async function refreshLedger() {
@@ -896,44 +944,10 @@ async function boot() {
       try { const s = await preMedia; s?.getTracks?.().forEach((t) => { try { t.stop(); } catch {} }); } catch {}
     }
   }
-  // Client presence heartbeat: while the client views Track, mark their
-  // device-filed processing records as seen-now so the developer in the call
-  // sees a live "Client online". Ownership-safe (device records only).
-  // Rooms I own: device-filed records + Supabase records stamped with my email.
-  // Device covers logged-out filers; owner_email covers any device I'm signed in on.
-  function myCallRooms(processingOnly) {
-    const map = new Map();
-    const put = (kind, id, status) => {
-      if (!id) return;
-      if (processingOnly && status !== "processing") return;
-      map.set("dna-" + id, { kind, id });
-    };
-    for (const r of deviceRecords()) put(r.kind, r.id, r.status);
-    const em = (myEmail || "").toLowerCase();
-    if (em) {
-      for (const q of lastMine.quotes) if ((q.owner_email || "").toLowerCase() === em) put("q", q.id, q.status);
-      for (const t of lastMine.tickets) if ((t.owner_email || "").toLowerCase() === em) put("t", t.id, t.status);
-    }
-    return [...map.values()];
-  }
-  async function heartbeatMyCalls() {
-    try {
-      if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
-      const mine = myCallRooms(false); // any status: presence first, invites stay processing-only
-      if (!mine.length) return;
-      const { getSupabase: gs } = await import("./supabase-client.js");
-      const sb = await gs(cfg);
-      let myEmail = null;
-      try { myEmail = (await sb.auth.getSession()).data?.session?.user?.email || null; } catch {}
-      const now = new Date().toISOString();
-      await sb.from("call_rooms").upsert(mine.map((r) => ({
-        room: "dna-" + r.id, record_kind: r.kind, record_id: r.id,
-        client_email: myEmail, client_seen: now, updated_at: now,
-      })), { onConflict: "room" });
-    } catch {}
-  }
+  // Rooms I own + presence heartbeat live at module scope (used by refreshTrack
+  // and by the boot intervals below).
   // Client invite watcher: pending dev invitations on my device records pop a
-  // bottom sheet with Join. Checks every 12s; silent when Supabase is off.
+  // bottom sheet with Join. Checks every 5s; silent when Supabase is off.
   let invSheetOpen = false;
   function showInviteSheet(kind, id, room) {
     if (invSheetOpen || document.querySelector(".callov")) return;
@@ -976,8 +990,24 @@ async function boot() {
     } catch {}
   }
   setInterval(heartbeatMyCalls, 45000);
-  setInterval(checkCallInvites, 12000);
+  setInterval(checkCallInvites, 5000);
   window.__dnaTestInvite = (kind, id) => showInviteSheet(kind, id, "dna-" + id); // manual preview of the invite sheet
+  // AUTOMATIC REFRESH: no more manual Refresh taps. Every SECOND the visible
+  // view re-syncs (Track list / Process list) — but the screen only re-renders
+  // when data actually changed (no flicker, taps never interrupted).
+  // Invites are checked every 5s above. Skips while tab hidden or a refresh
+  // is already running.
+  function autoRefresh() {
+    try {
+      if (document.hidden) return;
+      if (!$("trackPageEl")?.hidden) refreshTrack();
+      else if (!$("processGroupEl")?.hidden) refreshProcess();
+    } catch {}
+  }
+  setInterval(autoRefresh, 1000);
+  const wakeUp = () => { try { if (!document.hidden) { autoRefresh(); heartbeatMyCalls(); checkCallInvites(); } } catch {} };
+  document.addEventListener("visibilitychange", wakeUp);
+  window.addEventListener("focus", wakeUp);
   $("trackPageEl")?.addEventListener("click", async (e) => {
     const dv = e.target.closest?.("[data-devview]");
     if (dv) { showDevView(dv.dataset.devview); return; }

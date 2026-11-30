@@ -141,7 +141,7 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .faq p { color: var(--sub); font-size: 0.88rem; line-height: 1.65; }
 .videogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tile { background: #000; color: #d4d4d8; border: 1px solid var(--line); border-radius: 12px; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; overflow: hidden; }
-.tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); }
 /* Private video call overlay (Zoom/Meet-style). */
 .callov { position: fixed; inset: 0; z-index: 9999; background: #0b0d12; color: #fff; display: flex; flex-direction: column; }
 .callhead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
@@ -158,6 +158,8 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .callstage.solo .callpeer { aspect-ratio: 4/3; }
 .callpeer video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
 .callpeer.mirror video { transform: scaleX(-1); }
+/* mirror mode on ALL cameras (local + remote); screen-share stays unmirrored */
+.callpeer.peer video { transform: scaleX(-1); }
 .callpeer .pname { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,0.6); padding: 2px 9px; border-radius: 8px; font-size: 0.72rem; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .callpeer .pmute { position: absolute; right: 8px; top: 8px; background: rgba(0,0,0,0.6); border-radius: 8px; padding: 2px 6px; font-size: 0.75rem; }
 .callpeer.novideo { display: flex; align-items: center; justify-content: center; }

@@ -39,13 +39,16 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const ptxt = ov.querySelector(".ptxt");
   const inviteBtn = ov.querySelector(".cb-invite");
   const enableBtn = ov.querySelector(".cb-enable");
-  head.textContent = (title || roomName) + " · v79";
+  head.textContent = (title || roomName) + " · v80";
   const say = (t) => { msg.textContent = t || ""; };
 
   // ---- presence + invitations (Supabase call_rooms, one row per room) ----
   // Dev sees live "Client online/offline" here and can send a bottom-sheet
   // invite the moment the client comes online. No-ops when Supabase is off.
-  const ONLINE_MS = 90000, HEARTBEAT_MS = 30000, POLL_MS = 8000;
+  const ONLINE_MS = 90000, HEARTBEAT_MS = 30000, POLL_MS = 5000, FAST_POLL_MS = 300;
+  // Adaptive presence polling: 300ms while waiting for the other party
+  // (near-instant online detection + auto-invite), 5s once they're in call
+  // or the tab is hidden (saves data/battery).
   const isDevSide = myRole === "dev";
   const otherName = isDevSide ? "Client" : "Technician";
   const presOn = !!(sbCfg?.supabaseUrl && sbCfg?.supabaseAnonKey && recordId);
@@ -354,7 +357,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   function close(why) {
     if (closed) return;
     closed = true;
-    try { clearInterval(presBeatT); clearInterval(presPollT); } catch {}
+    try { clearInterval(presBeatT); clearTimeout(presTimer); } catch {}
     try { room.disconnect(); } catch {}
     ov.remove();
     if (why) console.log("[call]", why);
@@ -365,8 +368,15 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   // presence loops (best-effort; silent when Supabase is off)
   presBeat({});
   const presBeatT = presOn ? setInterval(() => presBeat({}), HEARTBEAT_MS) : null;
-  const presPollT = presOn ? setInterval(presPoll, POLL_MS) : null;
-  if (presOn) { presEl.hidden = false; ptxt.textContent = `${otherName}…`; presPoll(); }
+  let presTimer = null;
+  function presPollLoop() {
+    if (closed) return;
+    try { presPoll(); } catch {}
+    if (closed) return;
+    const fast = presOn && !remoteInCall && !document.hidden;
+    presTimer = setTimeout(presPollLoop, fast ? FAST_POLL_MS : POLL_MS);
+  }
+  if (presOn) { presEl.hidden = false; ptxt.textContent = `${otherName}…`; presPollLoop(); }
 
   // ---- connect ----
   // preMedia was grabbed in the tap gesture (openRecordCall) so the permission
