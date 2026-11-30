@@ -102,7 +102,7 @@ function initScrollAutoplay() {
       else if (!v.paused) v.pause();
     }
   }, { threshold: [0, 0.25] });
-  vids.forEach((v) => { v.loop = true; io.observe(v); });
+  vids.forEach((v) => { v.loop = false; io.observe(v); });
   // When the user swipes a video slider: pause the slides left behind and
   // play the newly active one if it is on screen.
   document.querySelectorAll(".slides").forEach((sl) => {
@@ -396,10 +396,12 @@ async function boot() {
   });
   // Swipe + dots slider. Fires "slidechange" on slidesEl; tracks active index
   // in slidesEl.dataset.active so video autoplay knows which slide is showing.
-  const initSlider = (sliderEl, slidesEl, dotsEl, label) => {
+  // opts.autoMs: auto-advance every X ms, wrapping infinitely (photos).
+  // opts.advanceOnEnded: go to next (wrapping) when the active video ends.
+  const initSlider = (sliderEl, slidesEl, dotsEl, label, opts = {}) => {
     if (!sliderEl || !slidesEl || !dotsEl) return () => {};
     const n = slidesEl.children.length;
-    let pi = 0, tx = 0;
+    let pi = 0, tx = 0, timer = null;
     slidesEl.dataset.active = "0";
     const dots = [];
     for (let i = 0; i < n; i++) {
@@ -409,22 +411,44 @@ async function boot() {
       d.addEventListener("click", () => go(i));
       dotsEl.appendChild(d); dots.push(d);
     }
-    const go = (i) => {
+    const go = (i, auto) => {
       pi = Math.max(0, Math.min(n - 1, i));
       slidesEl.dataset.active = String(pi);
       slidesEl.style.transform = `translateX(${-pi * 100}%)`;
       dots.forEach((d, k) => d.classList.toggle("on", k === pi));
       slidesEl.dispatchEvent(new CustomEvent("slidechange"));
+      if (!auto) startAuto(); // manual nav restarts the auto countdown
     };
+    const startAuto = () => {
+      stopAuto();
+      if (!opts.autoMs || n < 2) return;
+      timer = setInterval(() => {
+        if (document.hidden) return;
+        const r = sliderEl.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) return; // off-screen: skip tick
+        go((pi + 1) % n, true); // infinite wrap
+      }, opts.autoMs);
+    };
+    const stopAuto = () => { if (timer) { clearInterval(timer); timer = null; } };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stopAuto(); else startAuto(); });
     sliderEl.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
     sliderEl.addEventListener("touchend", (e) => {
       const dx = e.changedTouches[0].clientX - tx;
       if (Math.abs(dx) > 40) go(pi + (dx < 0 ? 1 : -1));
     }, { passive: true });
+    if (opts.advanceOnEnded) {
+      slidesEl.querySelectorAll("video").forEach((v) => {
+        v.addEventListener("ended", () => {
+          const idx = [...slidesEl.children].findIndex((c) => c.contains(v));
+          if (idx >= 0 && Number(slidesEl.dataset.active || 0) === idx) go((idx + 1) % n, true);
+        });
+      });
+    }
+    startAuto();
     return go;
   };
-  initSlider($("projectSliderEl"), $("projectSlidesEl"), $("projectDotsEl"), "Photo");
-  initSlider($("projectVideoSliderEl"), $("projectVideoSlidesEl"), $("projectVideoDotsEl"), "Video");
+  initSlider($("projectSliderEl"), $("projectSlidesEl"), $("projectDotsEl"), "Photo", { autoMs: 3000 });
+  initSlider($("projectVideoSliderEl"), $("projectVideoSlidesEl"), $("projectVideoDotsEl"), "Video", { advanceOnEnded: true });
   log("ready. Company profile loaded.");
   refreshTrack();
 
