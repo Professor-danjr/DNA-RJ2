@@ -34,5 +34,7 @@ export const company = {
     { img: "src/images/brands/ecgsolax.jpg", alt: "ECG Solax" },
     { img: "src/images/brands/suntree.jpg", alt: "Suntree" },
     { img: "src/images/brands/taxnele.jpg", alt: "Taxnele" },
+    { img: "src/images/brands/powmr.jpg", alt: "PowMr" },
+    { img: "src/images/brands/svpvolt.jpg", alt: "SVP Volt" },
   ],
 };
