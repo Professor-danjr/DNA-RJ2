@@ -39,7 +39,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const ptxt = ov.querySelector(".ptxt");
   const inviteBtn = ov.querySelector(".cb-invite");
   const enableBtn = ov.querySelector(".cb-enable");
-  head.textContent = title || roomName;
+  head.textContent = (title || roomName) + " · v79";
   const say = (t) => { msg.textContent = t || ""; };
 
   // ---- presence + invitations (Supabase call_rooms, one row per room) ----
