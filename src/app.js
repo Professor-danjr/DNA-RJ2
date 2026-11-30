@@ -230,6 +230,19 @@ async function boot() {
     avatarTaps++;
     if (avatarTaps >= 5) { adminUnlocked = true; applyAdmin(); log("admin: unlocked."); }
   });
+  // Media protection: block right-click / long-press save on photos & videos only
+  // (inputs and text keep their normal menu so copy/paste still works).
+  document.addEventListener("contextmenu", (e) => {
+    if (e.target?.closest?.("img, video")) e.preventDefault();
+  });
+  document.querySelectorAll("img").forEach((i) => { i.draggable = false; });
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.tagName === "IMG") n.draggable = false;
+      n.querySelectorAll?.("img").forEach((i) => { i.draggable = false; });
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   log("ready. Company profile loaded.");
   refreshTrack();
 
