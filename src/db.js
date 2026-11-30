@@ -1,0 +1,86 @@
+// Quotes + support tickets: Supabase when configured, localStorage fallback so the demo always works.
+const Q_KEY = "company-quotes-v1";
+const T_KEY = "company-tickets-v1";
+
+function readLS(key) {
+  try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; }
+}
+function writeLS(key, rows) {
+  try { localStorage.setItem(key, JSON.stringify(rows)); } catch {}
+}
+
+export async function saveQuote(cfg, row) {
+  const rec = { id: "Q-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "pending", ...row };
+  // Try Supabase first
+  try {
+    if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { error } = await sb.from("quotes").insert(rec);
+      if (!error) return { ...rec, where: "supabase" };
+    }
+  } catch {}
+  const cur = readLS(Q_KEY); cur.unshift(rec); writeLS(Q_KEY, cur);
+  return { ...rec, where: "device" };
+}
+
+export async function saveTicket(cfg, row) {
+  const rec = { id: "S-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "open", ...row };
+  try {
+    if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { error } = await sb.from("tickets").insert(rec);
+      if (!error) return { ...rec, where: "supabase" };
+    }
+  } catch {}
+  const cur = readLS(T_KEY); cur.unshift(rec); writeLS(T_KEY, cur);
+  return { ...rec, where: "device" };
+}
+
+export async function listMine(cfg) {
+  let quotes = readLS(Q_KEY);
+  let tickets = readLS(T_KEY);
+  try {
+    if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const q = await sb.from("quotes").select("*").order("created_at", { ascending: false }).limit(20);
+      if (!q.error && q.data?.length) quotes = q.data;
+      const t = await sb.from("tickets").select("*").order("created_at", { ascending: false }).limit(20);
+      if (!t.error && t.data?.length) tickets = t.data;
+    }
+  } catch {}
+  return { quotes, tickets };
+}
+
+export function clearDevice() {
+  try { localStorage.removeItem(Q_KEY); localStorage.removeItem(T_KEY); } catch {}
+}
+
+export const tablesSQL = `-- Run in Supabase > SQL Editor > New query > Run
+create table if not exists quotes (
+  id text primary key,
+  created_at timestamptz default now(),
+  status text default 'pending',
+  name text, contact text, service text, details text, budget text
+);
+create table if not exists tickets (
+  id text primary key,
+  created_at timestamptz default now(),
+  status text default 'open',
+  name text, contact text, issue text, serial text,
+  photos jsonb default '[]'
+);
+alter table tickets add column if not exists photos jsonb default '[]';
+-- Photo storage (public bucket for ticket photos)
+insert into storage.buckets (id, name, public) values ('ticket-photos', 'ticket-photos', true) on conflict (id) do nothing;
+create policy "public read ticket photos" on storage.objects for select using (bucket_id = 'ticket-photos');
+create policy "open insert ticket photos" on storage.objects for insert with check (bucket_id = 'ticket-photos');
+alter table quotes enable row level security;
+alter table tickets enable row level security;
+create policy "open insert quotes" on quotes for insert with check (true);
+create policy "open read quotes" on quotes for select using (true);
+create policy "open insert tickets" on tickets for insert with check (true);
+create policy "open read tickets" on tickets for select using (true);
+`;

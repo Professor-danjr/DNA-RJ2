@@ -1,0 +1,375 @@
+import { loadConfig, saveConfig } from "./config.js";
+import { testSupabase } from "./supabase-client.js";
+import { joinLiveKit, fetchToken } from "./livekit-client.js";
+import { registerPasskey, loginPasskey, listLocalCreds } from "./webauthn.js";
+import { company } from "./company.js";
+import { saveQuote, saveTicket, listMine, clearDevice } from "./db.js";
+
+const $ = (id) => document.getElementById(id);
+const log = (...a) => {
+  const el = $("logEl");
+  if (!el) return;
+  el.textContent += a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n";
+};
+const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
+const gotoTab = (pageId) => {
+  const btn = document.querySelector(`#tabBarEl .tab[data-page="${pageId}"]`);
+  if (btn) btn.click();
+};
+
+let cfg = loadConfig();
+let livekitSession = null;
+
+// Admin-only areas (Backend + System log + Clear) stay hidden from clients.
+// Reveal via ?admin=1 in the URL or tapping the avatar 5 times.
+let adminUnlocked = false;
+function isAdminQuery() {
+  try { return new URLSearchParams(location.search).has("admin"); } catch { return false; }
+}
+function applyAdmin() {
+  const show = adminUnlocked || isAdminQuery();
+  const bg = document.getElementById("backendGroupEl"); if (bg) bg.hidden = !show;
+  const lg = document.getElementById("adminLogGroupEl"); if (lg) lg.hidden = !show;
+  const cc = document.getElementById("trackClearBtn"); if (cc) cc.hidden = !show;
+}
+
+function paint() {
+  if ($("supabaseUrlInput")) $("supabaseUrlInput").value = cfg.supabaseUrl || "";
+  if ($("supabaseKeyInput")) $("supabaseKeyInput").value = cfg.supabaseAnonKey || "";
+  if ($("livekitUrlInput")) $("livekitUrlInput").value = cfg.livekitUrl || "";
+  if ($("tokenEndpointInput")) $("tokenEndpointInput").value = cfg.livekitTokenEndpoint || "";
+  if ($("supabasePill")) $("supabasePill").textContent = cfg.supabaseUrl ? "Supabase: set" : "Supabase: not set";
+  if ($("livekitPill")) $("livekitPill").textContent = cfg.livekitUrl ? "LiveKit: set" : "LiveKit: not set";
+  if ($("authnPill")) $("authnPill").textContent = "Passkeys: " + listLocalCreds().length + " on this device";
+}
+
+function paintCompany() {
+  if ($("companyNameEl")) $("companyNameEl").textContent = company.name;
+  if ($("companyTaglineEl")) $("companyTaglineEl").textContent = company.tagline;
+  if ($("companyContactEl")) $("companyContactEl").textContent = [company.phone, company.mobile, company.email, company.address, company.hours].filter(Boolean).join(" — ");
+  const stats = $("statsEl");
+  if (stats) stats.innerHTML = company.stats.map((s) => `<div class="stat"><b>${s.value}</b><span>${s.label}</span></div>`).join("");
+  const svc = $("servicesEl");
+  if (svc) svc.innerHTML = company.services.map((s, i) => `<div class="svc${i === 1 ? " hot" : ""}"><span class="svcnum">0${i + 1}</span><b>${s.title}</b><span>${s.sub}</span><span class="svcplus">+</span></div>`).join("");
+  // Brand marquee: one set of logos, duplicated; JS scrolls it pixel by pixel and
+  // wraps by exactly one set width, so the loop is seamless with no jump back.
+  const mt = $("marqTrackEl");
+  if (mt && company.brands) {
+    const set = company.brands.map((b) => `<img src="${b.img}" alt="${b.alt}" fetchpriority="high" />`).join("");
+    mt.innerHTML = set + set;
+    initMarquee(mt);
+  }
+}
+
+function tickClock() {
+  const el = $("clockEl");
+  if (!el) return;
+  const d = new Date();
+  el.textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+// Scroll autoplay: project video plays when scrolled into view, pauses when
+// scrolled past, and plays again when scrolled back. Falls back to muted play
+// when the browser blocks autoplay with sound (user can unmute via controls).
+function initScrollAutoplay() {
+  const v = document.querySelector("video.projvid");
+  if (!v || !("IntersectionObserver" in window)) return;
+  v.loop = true; // keep replaying while still in view
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (en.isIntersecting) {
+        if (v.ended) { try { v.currentTime = 0; } catch {} }
+        v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+      } else if (!v.paused) {
+        v.pause();
+      }
+    }
+  }, { threshold: 0.25 });
+  io.observe(v);
+}
+
+// Pixel-exact marquee: starts only after logos load, moves one direction, and
+// wraps by exactly one set width — so it never jumps back to the start.
+function initMarquee(track) {
+  if (!track || !("requestAnimationFrame" in window)) return;
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  } catch {}
+  const imgs = [...track.querySelectorAll("img")];
+  const ready = Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve())));
+  ready.then(() => {
+    let half = track.scrollWidth / 2;
+    if (!half) return;
+    let x = 0, last = performance.now(), paused = false;
+    const bar = document.querySelector(".brandmarq");
+    if (bar) {
+      bar.addEventListener("pointerdown", () => { paused = true; });
+      window.addEventListener("pointerup", () => { paused = false; });
+      bar.addEventListener("pointerleave", () => { paused = false; });
+    }
+    window.addEventListener("resize", () => { half = track.scrollWidth / 2; });
+    const step = (now) => {
+      const dt = Math.min(100, now - last); last = now;
+      if (!paused && half > 0) {
+        x -= (half / 30) * (dt / 1000); // one full set per 30s, leftward only
+        if (-x >= half) x += half;       // wrap: first set takes over seamlessly
+        track.style.transform = `translate3d(${x}px,0,0)`;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function selectTab(btn, focusIt) {
+  const tabs = [...document.querySelectorAll("#tabBarEl .tab")];
+  tabs.forEach((x) => x.setAttribute("aria-selected", x === btn ? "true" : "false"));
+  tabs.forEach((x) => {
+    const pg = document.getElementById(x.dataset.page);
+    if (pg) pg.hidden = x !== btn;
+  });
+  if (focusIt) btn.focus();
+  if (btn.dataset.page === "trackPageEl") refreshTrack();
+}
+
+function initTabs() {
+  const tabs = [...document.querySelectorAll("#tabBarEl .tab")];
+  tabs.forEach((b) => b.addEventListener("click", () => selectTab(b, false)));
+  $("tabBarEl")?.addEventListener("keydown", (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let n = -1;
+    if (e.key === "ArrowRight") n = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") n = (i + tabs.length - 1) % tabs.length;
+    else if (e.key === "Home") n = 0;
+    else if (e.key === "End") n = tabs.length - 1;
+    if (n >= 0) { e.preventDefault(); selectTab(tabs[n], true); }
+  });
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safePhoto = (u) => (typeof u === "string" && /^(https?:|data:image\/)/.test(u) ? u : "");
+
+async function refreshTrack() {
+  try {
+    const { quotes, tickets } = await listMine(cfg);
+    const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
+    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} — ${esc(q.status)}<br><span>${esc((q.details || "").slice(0, 90))}</span></div>`).join("") : "No quotes yet.";
+    if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
+      const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
+      return `<div class="t"><b>${esc(t.id)}</b> — ${esc(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
+    }).join("") : "No tickets yet.";
+  } catch (e) { log("track: " + (e.message || e)); }
+}
+
+function fileToDataUrl(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+async function compressPhoto(file) {
+  const raw = await fileToDataUrl(file);
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = raw;
+  });
+  const max = 1280;
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(img, 0, 0, w, h);
+  return c.toDataURL("image/jpeg", 0.8);
+}
+async function uploadPhotosToSupabase(photos) {
+  if (!photos.length || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
+  try {
+    const { getSupabase } = await import("./supabase-client.js");
+    const sb = await getSupabase(cfg);
+    const urls = [];
+    for (const d of photos) {
+      const blob = await (await fetch(d)).blob();
+      const path = `t${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const { error } = await sb.storage.from("ticket-photos").upload(path, blob, { contentType: "image/jpeg" });
+      if (error) return null;
+      const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
+      if (data?.publicUrl) urls.push(data.publicUrl);
+    }
+    return urls.length ? urls : null;
+  } catch { return null; }
+}
+
+let booted = false;
+async function boot() {
+  if (booted) return; booted = true;
+  initTabs();
+  initScrollAutoplay();
+  tickClock(); setInterval(tickClock, 10000);
+  paintCompany();
+  paint();
+  applyAdmin();
+  let avatarTaps = 0;
+  on("avatarEl", () => {
+    avatarTaps++;
+    if (avatarTaps >= 5) { adminUnlocked = true; applyAdmin(); log("admin: unlocked."); }
+  });
+  log("ready. Company profile loaded.");
+  refreshTrack();
+
+  on("gotoQuoteBtn", () => gotoTab("quotePageEl"));
+  on("gotoSupportBtn", () => gotoTab("supportPageEl"));
+
+  on("saveConfigBtn", () => {
+    cfg = saveConfig({
+      supabaseUrl: ($("supabaseUrlInput")?.value || "").trim(),
+      supabaseAnonKey: ($("supabaseKeyInput")?.value || "").trim(),
+      livekitUrl: ($("livekitUrlInput")?.value || "").trim(),
+      livekitTokenEndpoint: ($("tokenEndpointInput")?.value || "").trim() || "/api/livekit-token",
+    });
+    paint(); log("config saved in this browser."); refreshTrack();
+  });
+  on("testSupabaseBtn", async () => {
+    try { await testSupabase(cfg); log("Supabase: reachable"); }
+    catch (e) { log("Supabase: " + (e.message || e)); }
+  });
+
+  const quoteForm = $("quoteForm");
+  if (quoteForm) quoteForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const row = {
+      name: ($("quoteNameInput")?.value || "").trim(),
+      contact: ($("quoteContactInput")?.value || "").trim(),
+      service: ($("quoteServiceInput")?.value || "").trim(),
+      details: ($("quoteDetailsInput")?.value || "").trim(),
+      budget: ($("quoteBudgetInput")?.value || "").trim(),
+    };
+    if (!row.name || !row.contact || !row.details) { log("quote: fill name, contact, details first."); return; }
+    try {
+      const saved = await saveQuote(cfg, row);
+      if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received. We will reply within 24 hours.`;
+      log(`quote ${saved.id} saved (${saved.where}).`);
+      refreshTrack();
+    } catch (e) { log("quote: " + (e.message || e)); }
+  });
+
+  on("warrantyCheckBtn", () => {
+    const s = ($("warrantySerialInput")?.value || "").trim().toUpperCase();
+    const el = $("warrantyResultEl");
+    if (!s) { if (el) el.textContent = "Type your serial first."; return; }
+    const covered = s.includes("2024") || s.includes("2025") || s.startsWith("PB-");
+    if (el) el.textContent = covered ? `${s}: likely under warranty. File a ticket below with your receipt.` : `${s}: not recognized. File a ticket and we will verify manually.`;
+  });
+
+  const supportForm = $("supportForm");
+  if (supportForm) supportForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const row = {
+      name: ($("supportNameInput")?.value || "").trim(),
+      contact: ($("supportContactInput")?.value || "").trim(),
+      serial: ($("supportSerialInput")?.value || "").trim(),
+      issue: ($("supportIssueInput")?.value || "").trim(),
+    };
+    if (!row.name || !row.contact || !row.issue) { log("ticket: fill name, contact, issue first."); return; }
+    const btn = $("supportSubmitBtn");
+    try {
+      if (btn) btn.disabled = true;
+      let photos = [...document.querySelectorAll("#supportPhotoPreviewEl img")].map((i) => i.src).slice(0, 3);
+      const urls = await uploadPhotosToSupabase(photos);
+      if (urls) photos = urls;
+      const saved = await saveTicket(cfg, { ...row, photos });
+      if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} open${photos.length ? " with " + photos.length + " photo" + (photos.length > 1 ? "s" : "") : ""}. See Track tab.`;
+      log(`ticket ${saved.id} open (${saved.where}${photos.length ? ", " + photos.length + " photos" : ""}).`);
+      const pi = $("supportPhotoInput"); if (pi) pi.value = "";
+      const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
+      refreshTrack();
+    } catch (e) { log("ticket: " + (e.message || e)); }
+    finally { if (btn) btn.disabled = false; }
+  });
+
+  on("supportJoinBtn", async () => {
+    try {
+      const roomName = ($("supportRoomInput")?.value || "support-lobby").trim() || "support-lobby";
+      const identity = "client-" + Math.random().toString(36).slice(2, 8);
+      log("requesting video token for " + roomName + " …");
+      const token = await fetchToken(cfg.livekitTokenEndpoint, identity, roomName);
+      livekitSession = await joinLiveKit({ url: cfg.livekitUrl, token });
+      log("video: connected to " + roomName);
+      const lv = $("supportLeaveBtn"); if (lv) lv.hidden = false;
+    } catch (e) { log("video: " + (e.message || e)); }
+  });
+  on("supportLeaveBtn", async () => {
+    try { await livekitSession?.leave(); } catch {}
+    livekitSession = null;
+    const lv = $("supportLeaveBtn"); if (lv) lv.hidden = true;
+    log("video: left.");
+  });
+
+  on("trackRefreshBtn", refreshTrack);
+  on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
+
+  // Install prompt: Web Install API when available, beforeinstallprompt fallback.
+  const installBtn = $("installBtn"), installStatus = $("installStatusEl");
+  const supportsWebInstall = typeof Navigator !== "undefined" && typeof Navigator.prototype.install === "function";
+  let deferredPrompt;
+  if (supportsWebInstall && installBtn) installBtn.hidden = false;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (installBtn && !supportsWebInstall) installBtn.hidden = false;
+  });
+  on("installBtn", async () => {
+    if (!installBtn) return;
+    installBtn.setAttribute("aria-disabled", "true");
+    try {
+      if (supportsWebInstall) {
+        await navigator.install();
+        if (installStatus) installStatus.textContent = "The app was installed or opened.";
+        installBtn.hidden = true;
+      } else if (deferredPrompt) {
+        const pe = deferredPrompt;
+        deferredPrompt = undefined;
+        await pe.prompt();
+        const { outcome } = await pe.userChoice;
+        if (installStatus) installStatus.textContent = outcome === "accepted" ? "The app was installed." : "Installation canceled.";
+        if (!deferredPrompt) installBtn.hidden = true;
+      }
+    } catch (err) {
+      if (installStatus) installStatus.textContent = "Installation was canceled or could not complete.";
+    } finally {
+      installBtn.removeAttribute("aria-disabled");
+    }
+  });
+
+  const photoInput = $("supportPhotoInput");
+  if (photoInput) photoInput.addEventListener("change", async () => {
+    const prev = $("supportPhotoPreviewEl");
+    if (prev) prev.innerHTML = "";
+    const files = [...(photoInput.files || [])].slice(0, 3);
+    for (const f of files) {
+      try {
+        const d = await compressPhoto(f);
+        if (prev) prev.innerHTML += `<img src="${d}" alt="" />`;
+      } catch {}
+    }
+  });
+
+  on("registerBtn", async () => {
+    try {
+      const name = ($("usernameInput")?.value || "user").trim() || "user";
+      const id = await registerPasskey(name);
+      paint(); log("passkey registered: " + id.slice(0, 16) + "…");
+    } catch (e) { log("register: " + (e.message || e)); }
+  });
+  on("loginBtn", async () => {
+    try { const id = await loginPasskey(); log("passkey login: " + id.slice(0, 16) + "…"); }
+    catch (e) { log("login: " + (e.message || e)); }
+  });
+}
+
+window.addEventListener("DOMContentLoaded", boot);
+if (document.readyState !== "loading") boot();
