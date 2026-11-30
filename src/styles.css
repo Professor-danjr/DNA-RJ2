@@ -146,6 +146,9 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .slider { overflow: hidden; border-radius: 12px; }
 .slides { display: flex; transition: transform 0.3s ease; }
 .slides .projimg { flex: 0 0 100%; border-radius: 0; }
+.slides .vslide { flex: 0 0 100%; min-width: 0; }
+.slides .vslide .vidwrap { margin-top: 0; }
+.slides .vslide .projvid { display: block; }
 .dots { display: flex; justify-content: center; gap: 8px; padding: 10px 0 2px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; padding: 0; border: none; background: rgba(255,255,255,0.25); cursor: pointer; }
 .dot.on { background: var(--accent); transform: scale(1.25); }

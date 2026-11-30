@@ -77,24 +77,44 @@ function tickClock() {
   el.textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
-// Scroll autoplay: project video plays when scrolled into view, pauses when
-// scrolled past, and plays again when scrolled back. Falls back to muted play
-// when the browser blocks autoplay with sound (user can unmute via controls).
+// Scroll autoplay: every project video plays when scrolled into view (and its
+// slide is the active one), pauses when scrolled past or swiped away, and
+// plays again when scrolled/swiped back. Falls back to muted play when the
+// browser blocks autoplay with sound (user can unmute via controls).
 function initScrollAutoplay() {
-  const v = document.querySelector("video.projvid");
-  if (!v || !("IntersectionObserver" in window)) return;
-  v.loop = true; // keep replaying while still in view
+  if (!("IntersectionObserver" in window)) return;
+  const vids = [...document.querySelectorAll("video.projvid")];
+  if (!vids.length) return;
+  const isActiveSlide = (v) => {
+    const slides = v.closest(".slides");
+    if (!slides) return true;
+    return slides.children[Number(slides.dataset.active || 0)]?.contains(v);
+  };
+  const tryPlay = (v) => {
+    if (!isActiveSlide(v)) return;
+    if (v.ended) { try { v.currentTime = 0; } catch {} }
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  };
   const io = new IntersectionObserver((entries) => {
     for (const en of entries) {
-      if (en.isIntersecting) {
-        if (v.ended) { try { v.currentTime = 0; } catch {} }
-        v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
-      } else if (!v.paused) {
-        v.pause();
-      }
+      const v = en.target;
+      if (en.isIntersecting && en.intersectionRatio >= 0.25) tryPlay(v);
+      else if (!v.paused) v.pause();
     }
-  }, { threshold: 0.25 });
-  io.observe(v);
+  }, { threshold: [0, 0.25] });
+  vids.forEach((v) => { v.loop = true; io.observe(v); });
+  // When the user swipes a video slider: pause the slides left behind and
+  // play the newly active one if it is on screen.
+  document.querySelectorAll(".slides").forEach((sl) => {
+    sl.addEventListener("slidechange", () => {
+      sl.querySelectorAll("video.projvid").forEach((v) => {
+        if (isActiveSlide(v)) {
+          const r = v.getBoundingClientRect();
+          if (r.top < innerHeight && r.bottom > 0 && r.width > 0) tryPlay(v);
+        } else if (!v.paused) v.pause();
+      });
+    });
+  });
 }
 
 // Pixel-exact marquee: starts only after logos load, moves one direction, and
@@ -356,44 +376,55 @@ async function boot() {
       n.querySelectorAll?.("img").forEach((i) => { i.draggable = false; });
     }
   }).observe(document.body, { childList: true, subtree: true });
-  // Custom project-video controls (no native controls = no browser Download menu).
-  const pv = $("projectVideoSlot"), pp = $("projectVideoPlayBtn"), pm = $("projectVideoMuteBtn"), pf = $("projectVideoProgFill");
-  const syncPv = () => {
-    if (pp) pp.textContent = pv && pv.paused ? "▶" : "❚❚";
-    if (pm) pm.textContent = pv && pv.muted ? "🔇" : "🔊";
-  };
-  if (pv) {
-    pv.addEventListener("click", () => { if (pv.paused) pv.play().catch(() => {}); else pv.pause(); });
-    pv.addEventListener("play", syncPv); pv.addEventListener("pause", syncPv);
-    pv.addEventListener("timeupdate", () => { if (pf && pv.duration) pf.style.width = (pv.currentTime / pv.duration * 100) + "%"; });
-    syncPv();
-  }
-  on("projectVideoPlayBtn", () => { if (!pv) return; if (pv.paused) pv.play().catch(() => {}); else pv.pause(); });
-  on("projectVideoMuteBtn", () => { if (!pv) return; pv.muted = !pv.muted; syncPv(); });
-  // Project photo slider: swipe + dots.
-  const psl = $("projectSlidesEl"), pdt = $("projectDotsEl"), psw = $("projectSliderEl");
-  if (psl && pdt && psw) {
-    const n = psl.children.length;
+  // Custom video controls per .vidwrap (no native controls = no browser Download menu).
+  document.querySelectorAll(".vidwrap").forEach((wrap) => {
+    const v = wrap.querySelector("video.projvid"),
+      pp = wrap.querySelector(".vidplay"),
+      pm = wrap.querySelector(".vidmute"),
+      pf = wrap.querySelector(".vidprog i");
+    if (!v) return;
+    const sync = () => {
+      if (pp) pp.textContent = v.paused ? "▶" : "❚❚";
+      if (pm) pm.textContent = v.muted ? "🔇" : "🔊";
+    };
+    v.addEventListener("click", () => { if (v.paused) v.play().catch(() => {}); else v.pause(); });
+    v.addEventListener("play", sync); v.addEventListener("pause", sync);
+    v.addEventListener("timeupdate", () => { if (pf && v.duration) pf.style.width = (v.currentTime / v.duration * 100) + "%"; });
+    if (pp) pp.addEventListener("click", () => { if (v.paused) v.play().catch(() => {}); else v.pause(); });
+    if (pm) pm.addEventListener("click", () => { v.muted = !v.muted; sync(); });
+    sync();
+  });
+  // Swipe + dots slider. Fires "slidechange" on slidesEl; tracks active index
+  // in slidesEl.dataset.active so video autoplay knows which slide is showing.
+  const initSlider = (sliderEl, slidesEl, dotsEl, label) => {
+    if (!sliderEl || !slidesEl || !dotsEl) return () => {};
+    const n = slidesEl.children.length;
     let pi = 0, tx = 0;
+    slidesEl.dataset.active = "0";
     const dots = [];
     for (let i = 0; i < n; i++) {
       const d = document.createElement("button");
       d.type = "button"; d.className = "dot" + (i === 0 ? " on" : "");
-      d.setAttribute("aria-label", "Photo " + (i + 1));
-      d.addEventListener("click", () => goSlide(i));
-      pdt.appendChild(d); dots.push(d);
+      d.setAttribute("aria-label", label + " " + (i + 1));
+      d.addEventListener("click", () => go(i));
+      dotsEl.appendChild(d); dots.push(d);
     }
-    const goSlide = (i) => {
+    const go = (i) => {
       pi = Math.max(0, Math.min(n - 1, i));
-      psl.style.transform = `translateX(${-pi * 100}%)`;
+      slidesEl.dataset.active = String(pi);
+      slidesEl.style.transform = `translateX(${-pi * 100}%)`;
       dots.forEach((d, k) => d.classList.toggle("on", k === pi));
+      slidesEl.dispatchEvent(new CustomEvent("slidechange"));
     };
-    psw.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
-    psw.addEventListener("touchend", (e) => {
+    sliderEl.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+    sliderEl.addEventListener("touchend", (e) => {
       const dx = e.changedTouches[0].clientX - tx;
-      if (Math.abs(dx) > 40) goSlide(pi + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) > 40) go(pi + (dx < 0 ? 1 : -1));
     }, { passive: true });
-  }
+    return go;
+  };
+  initSlider($("projectSliderEl"), $("projectSlidesEl"), $("projectDotsEl"), "Photo");
+  initSlider($("projectVideoSliderEl"), $("projectVideoSlidesEl"), $("projectVideoDotsEl"), "Video");
   log("ready. Company profile loaded.");
   refreshTrack();
 
