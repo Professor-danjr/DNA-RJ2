@@ -178,6 +178,15 @@ function initTabs() {
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Status pills: pending/open = red, processing = blue, resolved = green,
+// anything else = gray. Same pill style as CERTIFIED.
+const statusPill = (s) => {
+  const v = String(s ?? "").toLowerCase();
+  if (v === "resolved") return `<span class="badge cert">RESOLVED</span>`;
+  if (v === "processing") return `<span class="badge blue">PROCESSING</span>`;
+  if (v === "pending" || v === "open") return `<span class="badge red">${esc(v.toUpperCase())}</span>`;
+  return `<span class="badge not">${esc(v.toUpperCase() || "—")}</span>`;
+};
 const safePhoto = (u) => (typeof u === "string" && /^(https?:|data:image\/)/.test(u) ? u : "");
 
 function quoteSummary(q) {
@@ -244,7 +253,7 @@ async function refreshTrack() {
     if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} — ${esc(q.status)}<br><span>${esc(quoteSummary(q))}</span></div>`).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
-      return `<div class="t"><b>${esc(t.id)}</b> — ${esc(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
+      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}</div>`;
     }).join("") : "No tickets yet.";
   } catch (e) { log("track: " + (e.message || e)); }
 }
@@ -265,7 +274,7 @@ async function refreshProcess() {
     if (t.error) throw t.error;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
     if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
-    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
     if (qe) qe.textContent = msg;
@@ -691,8 +700,8 @@ async function boot() {
       const urls = await uploadPhotosToSupabase(photos);
       if (urls) photos = urls;
       const saved = await saveTicket(cfg, { ...row, photos });
-      if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} open${photos.length ? " with " + photos.length + " photo" + (photos.length > 1 ? "s" : "") : ""}. See Track tab.`;
-      log(`ticket ${saved.id} open (${saved.where}${photos.length ? ", " + photos.length + " photos" : ""}).`);
+      if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${photos.length ? " with " + photos.length + " photo" + (photos.length > 1 ? "s" : "") : ""}. See Track tab.`;
+      log(`ticket ${saved.id} submitted (pending) (${saved.where}${photos.length ? ", " + photos.length + " photos" : ""}).`);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
       refreshTrack();

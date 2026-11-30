@@ -25,7 +25,7 @@ export async function saveQuote(cfg, row) {
 }
 
 export async function saveTicket(cfg, row) {
-  const rec = { id: "S-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "open", ...row };
+  const rec = { id: "S-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "pending", ...row };
   try {
     if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
       const { getSupabase } = await import("./supabase-client.js");
@@ -68,7 +68,7 @@ create table if not exists quotes (
 create table if not exists tickets (
   id text primary key,
   created_at timestamptz default now(),
-  status text default 'open',
+  status text default 'pending',
   name text, contact text, issue text, serial text,
   photos jsonb default '[]'
 );
