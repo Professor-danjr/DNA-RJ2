@@ -3,7 +3,7 @@ const LS_KEY = "stack-config-v1";
 const defaults = {
   supabaseUrl: "",
   supabaseAnonKey: "",
-  livekitUrl: "",
+  livekitUrl: "wss://dna-rj2-av8qd6pq.livekit.cloud",
   livekitTokenEndpoint: "/api/livekit-token",
 };
 function fromQuery() {
@@ -15,6 +15,7 @@ function fromQuery() {
 export function loadConfig() {
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch {}
+  if (!stored.livekitUrl) delete stored.livekitUrl; // let the baked-in default win on devices saved before it existed
   return { ...defaults, ...(window.__APP_CONFIG || {}), ...stored, ...fromQuery() };
 }
 export function saveConfig(patch) {

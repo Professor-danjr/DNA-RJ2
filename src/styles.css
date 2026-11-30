@@ -190,6 +190,17 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .invrow button { flex: 1; padding: 12px; border-radius: 12px; font-size: 0.9rem; font-weight: 700; border: 1px solid transparent; }
 .invjoin { background: #2e7d32; border-color: #2e7d32; color: #fff; }
 .invlate { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2); color: #fff; }
+/* submit progress overlay: modern, staged, non-cancelable (no buttons, blocks touches) */
+.uplov { position: fixed; inset: 0; z-index: 10001; background: rgba(5,8,12,0.72); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; touch-action: none; }
+.uplov[hidden] { display: none; }
+.uplcard { width: 100%; max-width: 380px; background: #141821; border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 22px 20px; color: #fff; text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,0.5); }
+.uplcard h3 { margin: 0 0 4px; font-size: 1rem; }
+.uplcard p { margin: 0 0 14px; font-size: 0.8rem; color: #9aa3b2; }
+.upltrack { height: 12px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.uplfill { height: 100%; width: 5%; border-radius: 999px; background: linear-gradient(90deg, #2e7d32, #66bb6a, #2e7d32); background-size: 200% 100%; animation: uplslide 1.1s linear infinite; transition: width 0.35s ease; }
+@keyframes uplslide { to { background-position: -200% 0; } }
+.uplstage { margin-top: 10px; font-size: 0.78rem; color: #7cc4ff; min-height: 1.2em; }
+.uplwarn { margin-top: 8px; font-size: 0.72rem; color: #8a93a3; }
 .avatar { width: 60px; height: 60px; border-radius: 50%; background: var(--fill); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 800; margin-top: 8px; border: 1px solid var(--line); }
 .avatar.avatar-img { background: #fff; overflow: hidden; padding: 0; }
 .avatar.avatar-img img { width: 100%; height: 100%; object-fit: cover; display: block; }

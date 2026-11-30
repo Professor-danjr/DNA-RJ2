@@ -264,7 +264,7 @@ async function refreshTrack() {
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
       const vh = Array.isArray(t.videos) ? t.videos.map(safeVideo).filter(Boolean).slice(0, 2).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ") : "";
-      const cj = t.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(t.id)}" data-ckind="t">📞 Join video call</button></div>` : "";
+      const cj = ""; // client joins tickets via bottom-sheet invite only (no Join button here)
       return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}${cj}</div>`;
     }).join("") : "No tickets yet.";
     heartbeatMyCalls(); // mark my processing records seen-now (dev sees live online)
@@ -749,18 +749,31 @@ async function boot() {
       issue: ($("supportIssueInput")?.value || "").trim(),
     };
     if (!row.name || !row.contact || !row.issue) { log("ticket: fill name, contact, issue first."); return; }
+    // Modern non-cancelable submit progress: staged bar until fully submitted.
+    const uplov = document.createElement("div");
+    uplov.className = "uplov";
+    uplov.innerHTML = `<div class="uplcard"><h3>📤 Submitting report…</h3><p>Please keep the app open.</p><div class="upltrack"><div class="uplfill"></div></div><div class="uplstage"></div><div class="uplwarn">Do not close or go back until it finishes.</div></div>`;
+    const uplfill = uplov.querySelector(".uplfill"), uplstage = uplov.querySelector(".uplstage");
+    const uplSet = (pct, label) => { if (uplfill) uplfill.style.width = pct + "%"; if (uplstage) uplstage.textContent = label || ""; };
+    document.body.appendChild(uplov);
+    uplSet(8, "Preparing…");
     const btn = $("supportSubmitBtn");
     try {
       if (btn) btn.disabled = true;
       let photos = [...document.querySelectorAll("#supportPhotoPreviewEl img")].map((i) => i.src).slice(0, 3);
+      uplSet(20, photos.length ? `Uploading ${photos.length} photo${photos.length > 1 ? "s" : ""}…` : "No photos to upload…");
       const urls = await uploadPhotosToSupabase(photos);
       if (urls) photos = urls;
+      uplSet(55, "Photos done.");
       let videos = [];
       if (ticketVideoFiles.length) {
+        uplSet(62, `Uploading video${ticketVideoFiles.length > 1 ? "s" : ""}…`);
         const vu = await uploadTicketVideos(ticketVideoFiles);
         if (vu) videos = vu;
       }
+      uplSet(82, "Saving your report…");
       const saved = await saveTicket(cfg, { ...row, photos, videos });
+      uplSet(100, "Submitted!");
       const parts = [];
       if (photos.length) parts.push(photos.length + " photo" + (photos.length > 1 ? "s" : ""));
       if (videos.length) parts.push(videos.length + " video" + (videos.length > 1 ? "s" : ""));
@@ -772,8 +785,8 @@ async function boot() {
       const vv = $("supportVideoPreviewEl"); if (vv) { vv.querySelectorAll("video").forEach((v) => { try { URL.revokeObjectURL(v.src); } catch {} }); vv.innerHTML = ""; }
       ticketVideoFiles.length = 0;
       refreshTrack();
-    } catch (e) { log("ticket: " + (e.message || e)); }
-    finally { if (btn) btn.disabled = false; }
+    } catch (e) { log("ticket: " + (e.message || e)); if ($("supportNoteEl")) $("supportNoteEl").textContent = "Submit failed: " + (e.message || e); }
+    finally { uplov.remove(); if (btn) btn.disabled = false; }
   });
 
   on("supportJoinBtn", async () => {
@@ -838,7 +851,12 @@ async function boot() {
   // (dna-<record id>); whoever arrives first waits in the call lobby.
   // Presence + invites ride on the Supabase call_rooms table (best-effort).
   async function openRecordCall(kind, id, isDev) {
-    if (!cfg.livekitUrl) { log("video: LiveKit URL not set — add it in Profile > Backend keys first."); return; }
+    if (!cfg.livekitUrl) {
+      log("video: LiveKit URL not set — add it in Profile > Backend keys first.");
+      alert("LiveKit URL is not set on this device. Go to Profile > Backend keys, paste the wss:// URL, and press Save — then try the call again.");
+      gotoTab("profilePageEl");
+      return;
+    }
     const label = kind === "q" ? "Quote" : "Ticket";
     try {
       const who = (isDev ? "technician-" : "client-") + Math.random().toString(36).slice(2, 8);
@@ -849,7 +867,7 @@ async function boot() {
         myEmail = (await sbs.auth.getSession()).data?.session?.user?.email || null;
       } catch {}
       await openCall({ url: cfg.livekitUrl, endpoint: cfg.livekitTokenEndpoint, roomName: "dna-" + id, title: `${label} ${id} — video call`, displayName: who, recordKind: kind, recordId: id, myRole: isDev ? "dev" : "client", myEmail, sbCfg: cfg });
-    } catch (e) { log("video: " + (e.message || e)); }
+    } catch (e) { log("video: " + (e.message || e)); alert("Video call failed: " + (e.message || e)); }
   }
   // Client presence heartbeat: while the client views Track, mark their
   // device-filed processing records as seen-now so the developer in the call
@@ -992,6 +1010,7 @@ async function boot() {
       if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
       const dev = isDeveloper(user);
+      if (dev && !adminUnlocked) { adminUnlocked = true; applyAdmin(); } // devs always see Backend keys + System log
       if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = !dev;
       if (!dev) {
         if ($("processGroupEl")) $("processGroupEl").hidden = true;
