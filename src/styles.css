@@ -186,6 +186,26 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .cb-enable { display: block; margin: 0 14px 8px; padding: 12px; border-radius: 12px; border: 1px solid rgba(53,208,127,0.6); background: rgba(46,125,50,0.85); color: #fff; font-size: 0.85rem; font-weight: 700; }
 .cb-enable[hidden] { display: none; }
 .cb-enable:disabled { opacity: 0.6; }
+/* in-call file presentation: below the cameras, dev uploads, both watch */
+.callpres { margin: 0 14px 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 10px 12px; }
+.callpres[hidden] { display: none; }
+.preshead { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin-bottom: 8px; }
+.preshead b { flex: 1; }
+.preshead .prescount { font-size: 0.72rem; color: #9aa3b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.pres-x { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #fff; font-size: 0.8rem; }
+.pres-x[hidden] { display: none; }
+.presslides { background: #000; border-radius: 10px; overflow: hidden; height: 220px; display: flex; align-items: center; justify-content: center; }
+.presslides img, .presslides video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.presSheet { width: 100%; height: 100%; overflow: auto; background: #fff; }
+.presSheet table { border-collapse: collapse; width: 100%; font-size: 0.68rem; color: #111; }
+.presSheet td { border: 1px solid #ccc; padding: 3px 6px; white-space: nowrap; }
+.presSheet tr:first-child td { background: #eef2f7; font-weight: 700; }
+.presnav { display: flex; align-items: center; justify-content: center; gap: 14px; padding-top: 8px; }
+.presnav button { width: 42px; height: 42px; border-radius: 50%; padding: 0; font-size: 1.2rem; line-height: 1; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); color: #fff; }
+.presnav button[hidden] { display: none; }
+.prespos { font-size: 0.8rem; color: #cfd6e2; min-width: 52px; text-align: center; }
+.presstat { font-size: 0.75rem; color: #7cc4ff; min-height: 1.1em; text-align: center; padding-top: 4px; }
+.callbar .cb-present[hidden] { display: none; }
 /* bottom-sheet call invitation (client side) */
 .invback { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,0.55); display: flex; align-items: flex-end; justify-content: center; }
 .invback[hidden] { display: none; }

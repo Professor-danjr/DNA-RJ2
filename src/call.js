@@ -18,6 +18,13 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     <div class="callwait" hidden><span class="pulse"></span><span class="callwaittxt">Waiting for the other party to join…</span></div>
     <button type="button" class="cb-enable" hidden>📷 Tap to enable camera &amp; mic</button>
     <div class="callstage"></div>
+    <div class="callpres" hidden>
+      <div class="preshead"><b>📊 Presentation</b><span class="prescount"></span><button type="button" class="pres-x" aria-label="Stop presenting">✕</button></div>
+      <div class="presslides"></div>
+      <div class="presnav"><button type="button" class="pres-prev" aria-label="Previous">‹</button><span class="prespos"></span><button type="button" class="pres-next" aria-label="Next">›</button></div>
+      <div class="presstat"></div>
+      <input type="file" class="pres-file" hidden multiple accept=".pdf,.xls,.xlsx,image/*,video/*" />
+    </div>
     <div class="callbar">
       <button type="button" class="cb-mic" aria-label="Mute or unmute">🔊</button>
       <button type="button" class="cb-cam" aria-label="Camera on or off">📷</button>
@@ -39,7 +46,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const ptxt = ov.querySelector(".ptxt");
   const inviteBtn = ov.querySelector(".cb-invite");
   const enableBtn = ov.querySelector(".cb-enable");
-  head.textContent = (title || roomName) + " · v81";
+  head.textContent = (title || roomName) + " · v84";
   const say = (t) => { msg.textContent = t || ""; };
 
   // ---- presence + invitations (Supabase call_rooms, one row per room) ----
@@ -134,6 +141,166 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     paintPresence();
     inviteBtn.disabled = false;
   };
+
+  // ---- file presentation (dev presents, both watch, slides stay in sync) ----
+  // Dev taps 🖥 → file picker (PDF / xlsx / photos / videos). Files upload to
+  // shared storage; the slide LIST + current index travel over LiveKit data,
+  // so dev's ‹ › instantly moves the client's slide too. Client has no
+  // controls — watch only. No SQL changes (reuses ticket-photos bucket).
+  const presPanel = ov.querySelector(".callpres");
+  const presSlidesEl = ov.querySelector(".presslides");
+  const presCount = ov.querySelector(".prescount");
+  const presPos = ov.querySelector(".prespos");
+  const presStat = ov.querySelector(".presstat");
+  const presFile = ov.querySelector(".pres-file");
+  const presPrev = ov.querySelector(".pres-prev");
+  const presNext = ov.querySelector(".pres-next");
+  const presX = ov.querySelector(".pres-x");
+  const txtEnc = new TextEncoder(), txtDec = new TextDecoder();
+  let slides = []; // [{kind:'img'|'video'|'sheet', url?, name, grid?}]
+  let presIndex = 0;
+  const presSay = (t) => { if (presStat) presStat.textContent = t || ""; };
+  if (!isDevSide && presentBtn) presentBtn.hidden = true; // clients watch only
+
+  async function ensureSb() {
+    if (!sbPres) {
+      const { getSupabase } = await import("./supabase-client.js");
+      sbPres = await getSupabase(sbCfg);
+    }
+    return sbPres;
+  }
+  async function presUpload(blob, ext, contentType) {
+    const sb = await ensureSb();
+    const path = `pres/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await sb.storage.from("ticket-photos").upload(path, blob, { contentType });
+    if (error) throw error;
+    const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
+    if (!data?.publicUrl) throw new Error("upload failed");
+    return data.publicUrl;
+  }
+  function publishPres() {
+    if (!isDevSide || closed) return;
+    try {
+      room.localParticipant.publishData(txtEnc.encode(JSON.stringify({ t: "pres", files: slides, index: presIndex })), { reliable: true });
+    } catch {}
+  }
+  function renderPres() {
+    if (closed) return;
+    if (!slides.length) { presPanel.hidden = true; return; }
+    presPanel.hidden = false;
+    presIndex = Math.max(0, Math.min(presIndex, slides.length - 1));
+    const s = slides[presIndex];
+    presCount.textContent = s?.name || "";
+    presPos.textContent = `${presIndex + 1} / ${slides.length}`;
+    const showNav = isDevSide && slides.length > 1;
+    presPrev.hidden = !showNav; presNext.hidden = !showNav;
+    presX.hidden = !isDevSide;
+    presSlidesEl.innerHTML = "";
+    if (!s) return;
+    if (s.kind === "video") {
+      const v = document.createElement("video");
+      v.src = s.url; v.controls = true; v.playsInline = true; v.preload = "metadata";
+      presSlidesEl.appendChild(v);
+    } else if (s.kind === "sheet") {
+      const wrap = document.createElement("div");
+      wrap.className = "presSheet";
+      const tbl = document.createElement("table");
+      for (const row of s.grid) {
+        const tr = document.createElement("tr");
+        for (const cell of row) { const td = document.createElement("td"); td.textContent = cell; tr.appendChild(td); }
+        tbl.appendChild(tr);
+      }
+      wrap.appendChild(tbl);
+      presSlidesEl.appendChild(wrap);
+    } else {
+      const img = document.createElement("img");
+      img.src = s.url; img.alt = s.name || "";
+      presSlidesEl.appendChild(img);
+    }
+  }
+  function applyPres(msg) {
+    if (!msg || !Array.isArray(msg.files)) return;
+    slides = msg.files.filter((f) => f && (f.url || f.grid));
+    presIndex = Math.max(0, Math.min(msg.index | 0, slides.length - 1));
+    presSay("");
+    renderPres();
+  }
+  async function downscalePhoto(file) {
+    const bmp = await createImageBitmap(file);
+    const max = 1600, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * sc));
+    c.height = Math.max(1, Math.round(bmp.height * sc));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    try { bmp.close(); } catch {}
+    return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error("encode failed")), "image/jpeg", 0.82));
+  }
+  async function pdfToSlides(file, push) {
+    const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://esm.sh/pdfjs-dist@4.2.67/build/pdf.worker.min.mjs";
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const n = pdf.numPages; // unlimited pages
+    for (let p = 1; p <= n; p++) {
+      const page = await pdf.getPage(p);
+      const vp = page.getViewport({ scale: 1 });
+      const sc = Math.min(2, 1200 / vp.width);
+      const v2 = page.getViewport({ scale: sc });
+      const c = document.createElement("canvas");
+      c.width = Math.round(v2.width); c.height = Math.round(v2.height);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: v2 }).promise;
+      const blob = await new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error("encode failed")), "image/jpeg", 0.82));
+      const url = await presUpload(blob, "jpg", "image/jpeg");
+      push({ kind: "img", url, name: `${file.name} · p.${p}` });
+      if (n > 1) presSay(`${file.name}: page ${p}/${n} done…`);
+      try { page.cleanup(); } catch {}
+    }
+    try { await pdf.destroy(); } catch {}
+  }
+  async function sheetToSlide(file) {
+    const XLSX = await import("https://esm.sh/xlsx@0.18.5");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const grid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }).slice(0, 40).map((r) => r.slice(0, 10).map((c) => String(c ?? "")));
+    if (!grid.length) throw new Error("empty sheet");
+    return { kind: "sheet", name: file.name, grid };
+  }
+  async function handlePresFiles(list) {
+    const files = [...list].slice(0, 12);
+    if (!files.length) return;
+    presSay("Preparing…");
+    renderPres();
+    let done = 0;
+    const push = (s) => { slides.push(s); renderPres(); publishPres(); };
+    for (const f of files) {
+      try {
+        const nm = (f.name || "file").toLowerCase();
+        presSay(`Uploading ${++done}/${files.length}: ${f.name}`);
+        if (/\.(png|jpe?g|gif|webp|heic|heif|bmp)$/.test(nm) || (f.type || "").startsWith("image/")) {
+          const url = await presUpload(await downscalePhoto(f), "jpg", "image/jpeg");
+          push({ kind: "img", url, name: f.name });
+        } else if (/\.(mp4|mov|webm|3gp|mkv)$/.test(nm) || (f.type || "").startsWith("video/")) {
+          if (f.size > 100 * 1024 * 1024) { presSay(`${f.name}: over 100MB, skipped.`); continue; }
+          const ext = (nm.split(".").pop() || "mp4").replace(/[^a-z0-9]/g, "") || "mp4";
+          const url = await presUpload(f, ext, f.type || "video/mp4");
+          push({ kind: "video", url, name: f.name });
+        } else if (/\.pdf$/.test(nm) || f.type === "application/pdf") {
+          await pdfToSlides(f, push);
+        } else if (/\.(xlsx|xls|csv)$/.test(nm)) {
+          push(await sheetToSlide(f));
+        } else { presSay(`${f.name}: file type not supported (PDF, Excel, photo, video).`); }
+      } catch (e) { presSay(`${f.name}: ${e?.message || e}`); }
+    }
+    if (slides.length) { presSay(""); renderPres(); publishPres(); }
+  }
+  if (presFile) presFile.onchange = () => { handlePresFiles(presFile.files); presFile.value = ""; };
+  // presentBtn (callbar 🖥) is wired in the controls section below.
+  if (presPrev) presPrev.onclick = () => { if (presIndex > 0) { presIndex--; renderPres(); publishPres(); } };
+  if (presNext) presNext.onclick = () => { if (presIndex < slides.length - 1) { presIndex++; renderPres(); publishPres(); } };
+  if (presX) presX.onclick = () => { slides = []; presIndex = 0; renderPres(); publishPres(); presSay(""); };
+  // NOTE: the old screen-share toggle lived on presentBtn — replaced by the
+  // file picker above (dev opens picker; client button is hidden).
+  // (Data-channel pres handler + republish loop are registered in the events
+  // section below, after `room` exists.)
 
   const room = new Room();
   const tiles = new Map(); // key -> {div, videoSid}
@@ -273,6 +440,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     }
   });
   room.on(RoomEvent.ParticipantConnected, (p) => {
+    if (isDevSide && slides.length) publishPres(); // late joiner catches up instantly
     syncPeer(p.sid, { label: peerLabel(p.sid, p), sid: p.sid });
     [...p.trackPublications.values()].forEach((pub) => {
       if (!pub.isSubscribed || !pub.track) return;
@@ -300,6 +468,15 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     }
   });
   room.on(RoomEvent.Disconnected, () => { if (!closed) close("Call ended."); });
+  // File-presentation data channel (registered here — after `room` exists).
+  room.on(RoomEvent.DataReceived, (payload) => {
+    try {
+      const m = JSON.parse(txtDec.decode(payload));
+      if (m?.t === "pres") applyPres(m);
+      else if (m?.t === "pres-req" && isDevSide && slides.length) publishPres();
+    } catch {}
+  });
+  const presRepubT = setInterval(() => { if (isDevSide && slides.length && !closed && !remoteInCall) publishPres(); }, 5000);
 
   // ---- controls ----
   micBtn.onclick = async () => {
@@ -323,13 +500,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
       else syncPeer("local", { videoTrack: camTrackOf(p), videoMuted: false });
     } catch (e) { say("Camera: " + (e?.message || e)); }
   };
-  presentBtn.onclick = async () => {
-    try {
-      const pub = room.localParticipant.getTrackPublication?.(Track.Source.ScreenShare);
-      if (pub) await room.localParticipant.setScreenShareEnabled(false);
-      else await room.localParticipant.setScreenShareEnabled(true);
-    } catch (e) { say("Present: screen share was blocked or cancelled."); }
-  };
+  presentBtn.onclick = () => { if (isDevSide) presFile?.click(); }; // file presentation (dev only); screen-share removed
   // Camera/mic blocked (denied or dismissed prompt): show a tap-to-retry
   // button — each tap is a fresh user gesture, so the prompt comes back.
   // Without this the call stays in "allow camera/mic, then rejoin" limbo.
@@ -354,10 +525,11 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
     } catch (e) { mediaBlocked(e); }
     enableBtn.disabled = false;
   };
+  presentBtn.onclick = () => { if (isDevSide) presFile?.click(); }; // file presentation (dev only); screen-share removed
   function close(why) {
     if (closed) return;
     closed = true;
-    try { clearInterval(presBeatT); clearTimeout(presTimer); } catch {}
+    try { clearInterval(presBeatT); clearTimeout(presTimer); clearInterval(presRepubT); } catch {}
     try { room.disconnect(); } catch {}
     ov.remove();
     if (why) console.log("[call]", why);
@@ -396,6 +568,8 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
       await room.localParticipant.setCameraEnabled(true);
       await room.localParticipant.setMicrophoneEnabled(true);
     } catch (e) { mediaBlocked(preMediaErr || e); }
+    // Ask whoever is presenting for the current slide state (dev auto-replies).
+    try { room.localParticipant.publishData(txtEnc.encode(JSON.stringify({ t: "pres-req" })), { reliable: true }); } catch {}
   } catch (e) {
     say("Could not join: " + (e?.message || e));
     try { preStream?.getTracks?.().forEach((t) => { try { t.stop(); } catch {} }); } catch {}
