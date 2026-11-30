@@ -501,6 +501,69 @@ async function boot() {
   on("trackRefreshBtn", refreshTrack);
   on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
 
+  // Email account: Supabase Auth. One account works on any device.
+  async function refreshAuth() {
+    try {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { data: { session } } = await sb.auth.getSession();
+      const user = session?.user || null;
+      if ($("authTitleEl")) $("authTitleEl").textContent = user ? `Signed in as ${user.email}` : "Log in or create an account";
+      if ($("authStatusEl") && !refreshAuth.msg) $("authStatusEl").textContent = user ? "Logged in on this device." : "One account works on any device. We will never share your email.";
+      refreshAuth.msg = false;
+      const emailFld = $("authEmailInput")?.closest(".fld"), passFld = $("authPassWrap");
+      if (emailFld) emailFld.hidden = !!user;
+      if (passFld) passFld.hidden = !!user;
+      if ($("emailRegisterBtn")) $("emailRegisterBtn").hidden = !!user;
+      if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
+      if ($("logoutBtn")) $("logoutBtn").hidden = !user;
+      if (!refreshAuth.subscribed) {
+        refreshAuth.subscribed = true;
+        sb.auth.onAuthStateChange(() => refreshAuth());
+      }
+    } catch (e) { if ($("authStatusEl")) $("authStatusEl").textContent = "Auth unavailable: " + (e.message || e); }
+  }
+  const authCreds = () => ({ email: ($("authEmailInput")?.value || "").trim(), pw: $("authPasswordInput")?.value || "" });
+  on("emailRegisterBtn", async () => {
+    const { email, pw } = authCreds();
+    if (!email || pw.length < 6) { refreshAuth.msg = true; if ($("authStatusEl")) $("authStatusEl").textContent = "Enter an email and a password with at least 6 characters."; return; }
+    try {
+      refreshAuth.msg = true;
+      if ($("authStatusEl")) $("authStatusEl").textContent = "Creating account…";
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { data, error } = await sb.auth.signUp({ email, password: pw });
+      if (error) throw error;
+      if ($("authStatusEl")) $("authStatusEl").textContent = data.session ? "Account created — you are logged in." : "Account created — check your email to confirm, then log in.";
+      refreshAuth();
+    } catch (e) { if ($("authStatusEl")) $("authStatusEl").textContent = "Register: " + (e.message || e); }
+  });
+  on("emailLoginBtn", async () => {
+    const { email, pw } = authCreds();
+    if (!email || !pw) { refreshAuth.msg = true; if ($("authStatusEl")) $("authStatusEl").textContent = "Enter your email and password."; return; }
+    try {
+      refreshAuth.msg = true;
+      if ($("authStatusEl")) $("authStatusEl").textContent = "Logging in…";
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+      if (error) throw error;
+      if ($("authStatusEl")) $("authStatusEl").textContent = "Logged in.";
+      refreshAuth();
+    } catch (e) { if ($("authStatusEl")) $("authStatusEl").textContent = "Login: " + (e.message || e); }
+  });
+  on("logoutBtn", async () => {
+    try {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      await sb.auth.signOut();
+    } catch (e) { log("logout: " + (e.message || e)); }
+    refreshAuth.msg = true;
+    if ($("authStatusEl")) $("authStatusEl").textContent = "Logged out.";
+    refreshAuth();
+  });
+  refreshAuth();
+
   // Install prompt: Web Install API when available, beforeinstallprompt fallback.
   const installBtn = $("installBtn"), installStatus = $("installStatusEl");
   const supportsWebInstall = typeof Navigator !== "undefined" && typeof Navigator.prototype.install === "function";
