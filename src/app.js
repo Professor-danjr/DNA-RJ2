@@ -20,6 +20,15 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let livekitSession = null;
 
+// Developer accounts: these emails see the Process section on any device.
+// (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
+const DEVELOPER_EMAILS = [];
+function isDeveloper(user) {
+  if (adminUnlocked || isAdminQuery()) return true;
+  const em = (user?.email || "").toLowerCase();
+  return !!em && DEVELOPER_EMAILS.map((e) => e.toLowerCase()).includes(em);
+}
+
 // Admin-only areas (Backend + System log + Clear) stay hidden from clients.
 // Reveal via ?admin=1 in the URL or tapping the avatar 5 times.
 let adminUnlocked = false;
@@ -174,6 +183,30 @@ async function refreshTrack() {
   } catch (e) { log("track: " + (e.message || e)); }
 }
 
+async function refreshProcess() {
+  const qe = $("processQuotesEl"), te = $("processTicketsEl");
+  if (!qe && !te) return;
+  try {
+    const { getSupabase } = await import("./supabase-client.js");
+    const sb = await getSupabase(cfg);
+    if (qe) qe.textContent = "Loading…";
+    if (te) te.textContent = "Loading…";
+    const [q, t] = await Promise.all([
+      sb.from("quotes").select("*").order("created_at", { ascending: false }).limit(50),
+      sb.from("tickets").select("*").order("created_at", { ascending: false }).limit(50),
+    ]);
+    if (q.error) throw q.error;
+    if (t.error) throw t.error;
+    const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span><div class="row">${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div></div>`).join("") : "No quotes.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> — ${esc(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span><div class="row">${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div></div>`).join("") : "No tickets.";
+  } catch (e) {
+    const msg = "Process: " + (e.message || e);
+    if (qe) qe.textContent = msg;
+    log(msg);
+  }
+}
+
 function fileToDataUrl(file) {
   return new Promise((res, rej) => {
     const r = new FileReader();
@@ -228,7 +261,7 @@ async function boot() {
   let avatarTaps = 0;
   on("avatarEl", () => {
     avatarTaps++;
-    if (avatarTaps >= 5) { adminUnlocked = true; applyAdmin(); log("admin: unlocked."); }
+    if (avatarTaps >= 5) { adminUnlocked = true; applyAdmin(); refreshAuth(); log("admin: unlocked."); }
   });
   // Media protection: block right-click / long-press save on photos & videos only
   // (inputs and text keep their normal menu so copy/paste still works).
@@ -501,6 +534,32 @@ async function boot() {
   on("trackRefreshBtn", refreshTrack);
   on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
 
+  on("processRefreshBtn", refreshProcess);
+  $("trackPageEl")?.addEventListener("click", async (e) => {
+    const b = e.target.closest?.("[data-act]");
+    if (!b) return;
+    const [kind, ...rest] = (b.dataset.act || "").split("-");
+    const act = rest.join("-"), id = b.dataset.pid;
+    if (!kind || !act || !id) return;
+    const tbl = kind === "q" ? "quotes" : "tickets";
+    try {
+      b.disabled = true;
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      if (act === "del") {
+        const { error, data } = await sb.from(tbl).delete().eq("id", id).select("id");
+        if (error) throw error;
+        if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
+      } else {
+        const { error, data } = await sb.from(tbl).update({ status: act }).eq("id", id).select("id");
+        if (error) throw error;
+        if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
+      }
+      log(`process: ${id} -> ${act}.`);
+      refreshProcess(); refreshTrack();
+    } catch (err) { log("process: " + (err.message || err)); b.disabled = false; }
+  });
+
   // Email account: Supabase Auth. One account works on any device.
   async function refreshAuth() {
     try {
@@ -517,6 +576,8 @@ async function boot() {
       if ($("emailRegisterBtn")) $("emailRegisterBtn").hidden = !!user;
       if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
+      const pg = $("processGroupEl");
+      if (pg) { const was = pg.hidden; pg.hidden = !isDeveloper(user); if (!pg.hidden && was) refreshProcess(); }
       if (!refreshAuth.subscribed) {
         refreshAuth.subscribed = true;
         sb.auth.onAuthStateChange(() => refreshAuth());
