@@ -25,6 +25,7 @@ export async function joinLiveKit({ url, token, tilesEl }) {
   const showTrack = (i, track, label) => {
     const t = ensureTile(i, label);
     if (!t) return;
+    t.classList.toggle("self", i === 0); // mirror only your own camera
     t.textContent = "";
     const el = track.attach();
     t.appendChild(el);
