@@ -875,7 +875,7 @@ async function boot() {
   async function heartbeatMyCalls() {
     try {
       if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
-      const mine = deviceRecords().filter((r) => r.status === "processing");
+      const mine = deviceRecords(); // any status: presence first, invites stay processing-only
       if (!mine.length) return;
       const { getSupabase: gs } = await import("./supabase-client.js");
       const sb = await gs(cfg);

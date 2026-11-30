@@ -47,7 +47,7 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   const isDevSide = myRole === "dev";
   const otherName = isDevSide ? "Client" : "Technician";
   const presOn = !!(sbCfg?.supabaseUrl && sbCfg?.supabaseAnonKey && recordId);
-  let sbPres = null, lastRow = null, remoteInCall = false;
+  let sbPres = null, lastRow = null, presErr = "", remoteInCall = false;
   const ago = (iso) => {
     const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
     if (s < 60) return s + "s ago";
@@ -69,11 +69,18 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
   }
   function paintPresence() {
     if (!presOn || closed) return;
+    presEl.hidden = false;
+    if (presErr === "setup") {
+      pdot.className = "pdot";
+      ptxt.textContent = "⚠ presence unavailable — re-run the setup SQL in Supabase";
+      inviteBtn.hidden = true;
+      return;
+    }
     const otherSeen = isDevSide ? lastRow?.client_seen : lastRow?.dev_seen;
     const online = !!otherSeen && (Date.now() - new Date(otherSeen).getTime() < ONLINE_MS);
     presEl.hidden = false;
     pdot.className = "pdot" + (online ? " on" : "");
-    let t = online ? `${otherName} online` : otherSeen ? `${otherName} offline · last seen ${ago(otherSeen)}` : `${otherName} offline`;
+    let t = online ? `${otherName} online` : otherSeen ? `${otherName} offline · last seen ${ago(otherSeen)}` : (isDevSide ? "Waiting for client to open the app…" : `${otherName} offline`);
     const inv = lastRow?.invite;
     const invFresh = lastRow?.invite_at && (Date.now() - new Date(lastRow.invite_at).getTime() < 5 * 60 * 1000);
     if (isDevSide) {
@@ -94,9 +101,15 @@ export async function openCall({ url, endpoint, roomName, title, displayName, re
         const { getSupabase } = await import("./supabase-client.js");
         sbPres = await getSupabase(sbCfg);
       }
-      const { data } = await sbPres.from("call_rooms").select("client_email,client_seen,dev_seen,invite,invite_at").eq("room", roomName).single();
-      lastRow = data || null;
-    } catch { lastRow = null; }
+      const { data, error } = await sbPres.from("call_rooms").select("client_email,client_seen,dev_seen,invite,invite_at").eq("room", roomName).single();
+      if (error) {
+        if (error.code === "PGRST116") { lastRow = null; presErr = ""; } // no row yet — normal, keep waiting
+        else throw error;
+      } else { lastRow = data || null; presErr = ""; }
+    } catch (e) {
+      lastRow = null;
+      presErr = /call_rooms|relation|does not exist|PGRST|policy|permission/i.test(e?.message || "") ? "setup" : "net";
+    }
     paintPresence();
   }
   if (inviteBtn) inviteBtn.onclick = async () => {
