@@ -3,7 +3,7 @@ let cached = null;
 export async function getSupabase(cfg) {
   if (cached) return cached;
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error("Supabase not configured (set URL + anon key).");
-  const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2.44.4");
+  const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
   cached = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   return cached;
 }
