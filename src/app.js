@@ -562,6 +562,22 @@ async function boot() {
     if ($("authStatusEl")) $("authStatusEl").textContent = "Logged out.";
     refreshAuth();
   });
+  on("googleLoginBtn", async () => {
+    try {
+      refreshAuth.msg = true;
+      if ($("authStatusEl")) $("authStatusEl").textContent = "Opening Google…";
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const redirectTo = location.origin + location.pathname;
+      const { data, error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo, skipBrowserRedirect: true } });
+      if (error) throw error;
+      if (data?.url) {
+        const w = window.open(data.url, "_blank", "noopener");
+        if (!w) window.location.href = data.url; // popup blocked: full redirect instead
+        else if ($("authStatusEl")) $("authStatusEl").textContent = "Continue with Google in the new tab, then come back here.";
+      }
+    } catch (e) { if ($("authStatusEl")) $("authStatusEl").textContent = "Google: " + (e.message || e); }
+  });
   refreshAuth();
 
   // Install prompt: Web Install API when available, beforeinstallprompt fallback.
