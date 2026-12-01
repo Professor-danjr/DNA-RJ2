@@ -245,6 +245,7 @@ function quoteDetailsHTML(r) {
     + kv("Address", esc(addr))
     + kv("Property", esc(j.propertyType || r.service || "—"))
     + kv("Usage", esc(j.usage || "—"))
+    + kv("Electrical", esc(j.phase || "—"))
     + kv("Floors", esc(fl))
     + kv("Monthly bill", esc(j.billAmount ? "₱" + j.billAmount : "—") + (j.billFile ? ` (${esc(j.billFile)})` : "") + (bu ? ` <a href="${esc(j.billUrl)}" target="_blank" rel="noopener">View file</a>` : ""))
     + kv("Submitted", esc(r.created_at ? new Date(r.created_at).toLocaleString() : "—"))
@@ -649,8 +650,8 @@ async function boot() {
       { key: "ricecooker", label: "Rice cooker", plural: "rice cookers", type: "w", ph: "500" },
     ] },
     { title: "High-power appliances", items: [
-      { key: "heater", label: "Water heater", plural: "", type: "note", note: "Note: Water heaters are listed separately due to their high continuous load, which significantly affects inverter capacity and battery sizing." },
-      { key: "shower", label: "Electric shower heater", plural: "shower heaters", type: "w", ph: "3500" },
+      { key: "heater", label: "Water heater", plural: "", type: "note", note: "Note: Water heaters draw very high power — we will separate it in the solar system: it goes directly to the grid side." },
+      { key: "shower", label: "Electric shower heater", plural: "shower heaters", type: "w", ph: "3500", note: "Note: Electric shower heaters draw very high power while in use — we will separate it in the solar system: it goes directly to the grid side." },
       { key: "kettle", label: "Electric kettle", plural: "kettles", type: "w", ph: "1500" },
       { key: "oven", label: "Oven", plural: "ovens", type: "w", ph: "2000" },
     ] },
@@ -681,7 +682,7 @@ async function boot() {
           : `<div id="q_${it.key}Block" hidden>
               <label class="fld">Number of ${it.plural}<input type="number" id="q_${it.key}Count" min="1" max="20" inputmode="numeric" placeholder="e.g. 1" /></label>
               <div id="q_${it.key}Rows"></div>
-            </div>`}
+            </div>${it.note ? `<p class="hint" id="q_${it.key}Note" hidden>${it.note}</p>` : ""}`}
       </div>`).join("")).join("")
     + `<div class="loadcat">Custom appliances</div>`
     + `<p class="hint">Not on the list? Add your own appliance below — same process: name, how many, and HP or Wattage.</p>`
@@ -752,12 +753,138 @@ async function boot() {
   $("qFloors")?.addEventListener("change", () => {
     const w = $("qFloorsOtherWrap"); if (w) w.hidden = $("qFloors")?.value !== "Other";
   });
+  // ---- Quote multi-step wizard: 1 Personal → 2 Property & bill →
+  // 3 Appliances → 4 Review. One step visible at a time; pills + Back/Next
+  // navigate freely, but leaving step 1 requires name + mobile. Step 4
+  // renders a read-only summary from the same object the submit sends.
+  let quoteStep = 1;
+  function collectQuoteForm() {
+    return {
+      fullName: qv("qFullName"), mobile: qv("qMobile"), email: qv("qEmail"),
+      address: { city: qv("qCity"), municipality: qv("qMunicipality"), barangay: qv("qBarangay"), street: qv("qStreet") },
+      billAmount: qv("qBillAmount"),
+      billFile: $("qBillFile")?.files?.[0]?.name || "",
+      propertyType: $("qProperty")?.value || "Residential",
+      usage: $("qUsage")?.value || "Daytime",
+      phase: $("qPhase")?.value || "Single-phase",
+      floors: $("qFloors")?.value || "1-storey",
+      floorsOther: qv("qFloorsOther"),
+      loads: collectLoads(),
+    };
+  }
+  function quoteReviewHTML(f) {
+    const kv = (k, v) => `<div class="kv"><b>${k}</b><span>${v}</span></div>`;
+    const a = f.address || {};
+    const addr = [a.street, a.barangay, a.municipality, a.city].filter(Boolean).join(", ") || "—";
+    const fl = f.floors === "Other" && f.floorsOther ? f.floorsOther : (f.floors || "—");
+    return kv("Name", esc(f.fullName || "—"))
+      + kv("Contact", esc([f.mobile, f.email].filter(Boolean).join(" / ") || "—"))
+      + kv("Address", esc(addr))
+      + kv("Property", esc(f.propertyType || "—"))
+      + kv("Usage", esc(f.usage || "—"))
+      + kv("Electrical", esc(f.phase || "—"))
+      + kv("Floors", esc(fl))
+      + kv("Monthly bill", esc(f.billAmount ? "₱" + f.billAmount : "—") + (f.billFile ? ` (${esc(f.billFile)})` : ""))
+      + `<div class="kv"><b>Appliances</b><span></span></div>` + formatLoads(f.loads);
+  }
+  function renderQuoteReview() {
+    const el = $("qReviewEl"); if (!el) return;
+    try { el.innerHTML = quoteReviewHTML(collectQuoteForm()); }
+    catch { el.textContent = "Could not build the review — please go Back and check your entries."; }
+  }
+  function showQuoteStep(n) {
+    quoteStep = Math.max(1, Math.min(4, n));
+    for (let i = 1; i <= 4; i++) {
+      const s = $("qStep" + i + "El"); if (s) s.hidden = i !== quoteStep;
+    }
+    document.querySelectorAll("#quoteForm .qpill").forEach((p) => {
+      const k = Number(p.dataset.qgoto);
+      p.classList.toggle("on", k === quoteStep);
+      p.classList.toggle("done", k < quoteStep);
+      p.setAttribute("aria-selected", String(k === quoteStep));
+    });
+    if (quoteStep === 4) renderQuoteReview();
+  }
+  // Strict step validation: hindi makaka-next (o makakatalon sa pill) kapag
+  // may kulang — step 1 = name + mobile, step 2 = buong address + (bill
+  // amount o bill file, alinman). Step 3 (appliances) optional kaya laging
+  // pasado. Kapag submit na kulang, automatic na lilipat sa step ng unang
+  // blank field at ifo-focus ito.
+  function quoteMissingStep1() {
+    const bad = [];
+    if (!qv("qFullName")) bad.push("qFullName");
+    if (!qv("qMobile")) bad.push("qMobile");
+    return bad;
+  }
+  function quoteMissingStep2() {
+    const bad = [];
+    for (const id of ["qCity", "qMunicipality", "qBarangay", "qStreet"]) if (!qv(id)) bad.push(id);
+    const hasBill = !!(qv("qBillAmount") || $("qBillFile")?.files?.[0]);
+    if (!hasBill) bad.push("qBillAmount"); // either/or: dito ifo-focus pag bill lang ang kulang
+    return { bad, hasBill };
+  }
+  function quoteFirstBad(target) {
+    if (quoteMissingStep1().length) return 1;
+    if (target > 2 && quoteMissingStep2().bad.length) return 2;
+    return 0;
+  }
+  function quoteShowBillErr(on) {
+    const e = $("qBillErr"); if (e) e.style.display = on ? "block" : "";
+  }
+  function quoteFlagStep(n) {
+    // Fully JS-driven (no reportValidity): the browser's native validation
+    // also checks required fields inside HIDDEN steps and silently blocks the
+    // submit before our handler runs — so error display + focus are manual.
+    const flagIds = (ids) => {
+      for (const id of ids) {
+        const f = $(id), err = f?.closest?.(".fld")?.querySelector(".error-msg");
+        if (err) err.style.display = qv(id) ? "" : "block";
+      }
+    };
+    const focusFirst = (ids) => {
+      const el = ids.length ? $(ids[0]) : null;
+      if (el) { try { el.focus(); el.scrollIntoView({ block: "center" }); } catch {} }
+    };
+    showQuoteStep(n);
+    if (n === 2) {
+      const { bad, hasBill } = quoteMissingStep2();
+      quoteShowBillErr(!hasBill);
+      flagIds(["qCity", "qMunicipality", "qBarangay", "qStreet"]);
+      focusFirst(bad);
+      log("quote: kumpletuhin muna ang address at bill (amount o file) bago mag-next.");
+    } else {
+      const m = quoteMissingStep1();
+      flagIds(["qFullName", "qMobile"]);
+      focusFirst(m);
+      log("quote: fill full name and mobile number first.");
+    }
+  }
+  function quoteGoto(n) {
+    n = Math.max(1, Math.min(4, n));
+    if (n > quoteStep) {
+      const bad = quoteFirstBad(n);
+      if (bad) { quoteFlagStep(bad); return; }
+    }
+    quoteShowBillErr(false);
+    // Clear any manual step-2 error spans on successful navigation.
+    document.querySelectorAll("#qStep2El .error-msg").forEach((e) => { e.style.display = ""; });
+    showQuoteStep(n);
+  }
   $("qBillFile")?.addEventListener("change", () => {
+    quoteShowBillErr(false);
     const f = $("qBillFile").files?.[0];
     const el = $("qBillPreviewEl");
     if (el) el.textContent = f ? `Chosen: ${f.name} (${Math.round(f.size / 1024)} KB)` : "No file chosen. Either the amount or a file helps us size your system.";
   });
 
+  $("qBillAmount")?.addEventListener("input", () => quoteShowBillErr(false));
+  // Clear manual error spans as the user types (strict wizard validation).
+  for (const id of ["qFullName", "qMobile", "qCity", "qMunicipality", "qBarangay", "qStreet"]) {
+    $(id)?.addEventListener("input", () => {
+      const err = $(id)?.closest?.(".fld")?.querySelector(".error-msg");
+      if (err) err.style.display = "";
+    });
+  }
   async function uploadBillFile(file) {
     if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
     try {
@@ -775,28 +902,40 @@ async function boot() {
   }
 
   const quoteForm = $("quoteForm");
+  if (quoteForm) quoteForm.addEventListener("click", (e) => {
+    const g = e.target.closest?.("[data-qgoto]");
+    if (g) { quoteGoto(Number(g.dataset.qgoto)); return; }
+    const nb = e.target.closest?.("[data-qnav]");
+    if (nb) quoteGoto(quoteStep + (nb.dataset.qnav === "next" ? 1 : -1));
+  });
   if (quoteForm) quoteForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fullName = qv("qFullName"), mobile = qv("qMobile");
-    if (!fullName || !mobile) { log("quote: fill full name and mobile number first."); return; }
+    // Full validation: kulang sa step 1 o 2 → automatic na lilipat sa step
+    // ng unang blank field at ifo-focus ito (kahit Enter submission pa).
+    const m1 = quoteMissingStep1();
+    if (m1.length) { quoteFlagStep(1); return; }
+    const st2 = quoteMissingStep2();
+    if (st2.bad.length) { quoteFlagStep(2); return; }
+    quoteShowBillErr(false);
     const btn = $("quoteSubmitBtn");
+    // Modern non-cancelable submit progress: staged bar until fully submitted
+    // (same dialog style as the support ticket submit).
+    const uplov = document.createElement("div");
+    uplov.className = "uplov";
+    uplov.innerHTML = `<div class="uplcard"><h3>📤 Submitting request…</h3><p>Please keep the app open.</p><div class="upltrack"><div class="uplfill"></div></div><div class="uplstage"></div><div class="uplwarn">Do not close or go back until it finishes.</div></div>`;
+    const uplfill = uplov.querySelector(".uplfill"), uplstage = uplov.querySelector(".uplstage");
+    const uplSet = (pct, label) => { if (uplfill) uplfill.style.width = pct + "%"; if (uplstage) uplstage.textContent = label || ""; };
+    document.body.appendChild(uplov);
+    uplSet(8, "Preparing…");
     try {
       if (btn) btn.disabled = true;
       if ($("quoteNoteEl")) $("quoteNoteEl").textContent = "Sending…";
       const billFile = $("qBillFile")?.files?.[0] || null;
+      uplSet(20, billFile ? "Uploading bill file…" : "No bill file to upload…");
       const billUrl = billFile ? await uploadBillFile(billFile) : null;
-      const form = {
-        fullName, mobile, email: qv("qEmail"),
-        address: { city: qv("qCity"), municipality: qv("qMunicipality"), barangay: qv("qBarangay"), street: qv("qStreet") },
-        billAmount: qv("qBillAmount"),
-        billFile: billFile ? billFile.name : "",
-        billUrl: billUrl || "",
-        propertyType: $("qProperty")?.value || "Residential",
-        usage: $("qUsage")?.value || "Daytime",
-        floors: $("qFloors")?.value || "1-storey",
-        floorsOther: qv("qFloorsOther"),
-        loads: collectLoads(),
-      };
+      uplSet(55, "Bill file done.");
+      const form = collectQuoteForm();
+      form.billUrl = billUrl || "";
       const email = form.email ? ` / ${form.email}` : "";
       let ownerEmail = form.email || null;
       try {
@@ -804,23 +943,28 @@ async function boot() {
         ownerEmail = (await (await gsq(cfg)).auth.getSession()).data?.session?.user?.email || form.email || null;
       } catch {}
       const row = {
-        name: fullName,
-        contact: `${mobile}${email}`,
+        name: form.fullName,
+        contact: `${form.mobile}${email}`,
         service: form.propertyType,
         details: JSON.stringify(form),
         budget: form.billAmount,
         owner_email: ownerEmail,
       };
+      uplSet(82, "Saving your request…");
       const saved = await saveQuote(cfg, row);
+      uplSet(100, "Submitted!");
       if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received${billUrl ? " with bill file" : ""}. We will reply within 24 hours.`;
       log(`quote ${saved.id} saved (${saved.where}${billUrl ? ", bill uploaded" : ""}).`);
       quoteForm.reset();
       renderLoads();
+      quoteShowBillErr(false);
+      document.querySelectorAll("#quoteForm .error-msg").forEach((e) => { e.style.display = ""; });
+      showQuoteStep(1);
       const fw = $("qFloorsOtherWrap"); if (fw) fw.hidden = true;
       const bp = $("qBillPreviewEl"); if (bp) bp.textContent = "No file chosen. Either the amount or a file helps us size your system.";
       refreshTrack();
-    } catch (e2) { log("quote: " + (e2.message || e2)); }
-    finally { if (btn) btn.disabled = false; }
+    } catch (e2) { log("quote: " + (e2.message || e2)); if ($("quoteNoteEl")) $("quoteNoteEl").textContent = "Submit failed: " + (e2.message || e2); }
+    finally { uplov.remove(); if (btn) btn.disabled = false; }
   });
 
   on("warrantyCheckBtn", () => {
