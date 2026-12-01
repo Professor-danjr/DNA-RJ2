@@ -349,8 +349,35 @@ function ticketDetailsHTML(r) {
     + (vh.length ? `<div class="kv"><b>Videos</b><span>${vh.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ")}</span></div>` : "");
 }
 
-async function refreshTrack() {
-  if (refreshTrack.busy) return; refreshTrack.busy = true;
+// Fast top progress bar for manual Refresh taps: sweeps 0→88% at once,
+// completes to 100% when the refresh settles (min ~0.6s so it's visible
+// even on cache/no-change hits). Background auto-ticks don't use this.
+let refreshBarT = null;
+function refreshBarStart() {
+  const b = $("refreshBarEl"); if (!b) return;
+  clearTimeout(refreshBarT);
+  b.hidden = false;
+  b.style.transition = "none"; b.style.width = "0%";
+  void b.offsetWidth;
+  b.style.transition = "width .55s ease-out"; b.style.width = "88%";
+}
+function refreshBarDone() {
+  const b = $("refreshBarEl"); if (!b) return;
+  b.style.transition = "width .15s ease-out"; b.style.width = "100%";
+  clearTimeout(refreshBarT);
+  refreshBarT = setTimeout(() => { b.hidden = true; b.style.width = "0%"; }, 200);
+}
+function withRefreshBar(fn) {
+  return (...a) => {
+    refreshBarStart();
+    const min = new Promise((r) => setTimeout(r, 600));
+    Promise.resolve()
+      .then(() => fn(...a))
+      .catch(() => {})
+      .finally(() => { min.then(refreshBarDone); });
+  };
+}
+async function refreshTrack() {  if (refreshTrack.busy) return; refreshTrack.busy = true;
   try {
     // Privacy: pass the signed-in email so listMine only returns this
     // account's own rows (device ids + owner_email match). Other users'
@@ -1395,7 +1422,7 @@ async function boot() {
       if (btn) btn.disabled = false;
     }
   });
-  on("myWarrantiesRefreshBtn", () => { refreshMyWarranties(); });
+  on("myWarrantiesRefreshBtn", withRefreshBar(refreshMyWarranties));
 
   const supportForm = $("supportForm");
   if (supportForm) supportForm.addEventListener("submit", async (e) => {
@@ -1478,13 +1505,13 @@ async function boot() {
     finally { uplov.remove(); if (btn) btn.disabled = false; }
   });
 
-  on("trackRefreshBtn", refreshTrack);
-  on("myQuotesRefreshBtn", refreshTrack);
-  on("myTicketsRefreshBtn", refreshTrack);
+  on("trackRefreshBtn", withRefreshBar(refreshTrack));
+  on("myQuotesRefreshBtn", withRefreshBar(refreshTrack));
+  on("myTicketsRefreshBtn", withRefreshBar(refreshTrack));
   on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
 
-  on("processQuotesRefreshBtn", refreshProcess);
-  on("processTicketsRefreshBtn", refreshProcess);
+  on("processQuotesRefreshBtn", withRefreshBar(refreshProcess));
+  on("processTicketsRefreshBtn", withRefreshBar(refreshProcess));
   // Floating dev notification: jump to the section that still has unviewed items.
   on("devBadgeEl", () => {
     gotoTab("trackPageEl");
@@ -1493,8 +1520,8 @@ async function boot() {
   });
   on("processQuotesSeenBtn", () => { lastProcess.quotes.forEach((r) => markDevSeen(r.id)); updateDevBadge(); });
   on("processTicketsSeenBtn", () => { lastProcess.tickets.forEach((r) => markDevSeen(r.id)); updateDevBadge(); });
-  on("ledgerCertifiedRefreshBtn", () => refreshLedgerSections(true));
-  on("ledgerUncertifiedRefreshBtn", () => refreshLedgerSections(true));
+  on("ledgerCertifiedRefreshBtn", withRefreshBar(() => refreshLedgerSections(true)));
+  on("ledgerUncertifiedRefreshBtn", withRefreshBar(() => refreshLedgerSections(true)));
   // Client Track menu: My quotes / My tickets open as separate sub-pages with Back,
   // so long lists never mix.
   function showClientView(name) {
