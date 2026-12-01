@@ -1,3 +1,7 @@
+// Take over immediately on update — otherwise the old worker keeps showing
+// notifications (without photo support) until all tabs are closed.
+self.addEventListener("install", (e) => { self.skipWaiting(); });
+self.addEventListener("activate", (e) => { e.waitUntil(self.clients.claim()); });
 // Shows phone-bar notifications even when the site is closed.
 // If the push payload carries an `image` (https URL, e.g. client's
 // uploaded ticket photo), it is shown as the big notification picture.

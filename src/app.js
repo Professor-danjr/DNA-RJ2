@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v94";
+const APP_VERSION = "v95";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -1419,6 +1419,7 @@ async function boot() {
       // Bill file rides along in the push only when it's an actual image
       // (PDFs can't render as notification pictures).
       const billImg = (/^image\//i.test(billFile?.type || "") && /^https?:\/\//i.test(billUrl || "")) ? billUrl : "";
+      log(`push quote img: ${billImg ? "yes" : "no"}.`);
       notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`, billImg);
       quoteForm.reset();
       renderLoads();
@@ -1578,6 +1579,7 @@ async function boot() {
       // blob:/data: previews are skipped — SW can't fetch those and a data
       // URL would blow the ~4KB push payload limit.
       const pushImg = (photos.find((u) => /^https?:\/\//i.test(u || "")) || "");
+      log(`push ticket img: ${pushImg ? "yes" : "no (photo not uploaded remotely)"}.`);
       notifyPushServer("ticket", "⚠️ Support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`, pushImg);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
