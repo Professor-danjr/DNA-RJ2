@@ -423,14 +423,31 @@ async function heartbeatPresence() {
     heartbeatPresence._last = now;
     const { getSupabase: gs } = await import("./supabase-client.js");
     const sb = await gs(cfg);
-    await sb.from("clients").upsert({ email: myEmail, last_seen: new Date().toISOString() }, { onConflict: "email" });
-  } catch {}
+    const { error } = await sb.from("clients").upsert({ email: myEmail, last_seen: new Date().toISOString() }, { onConflict: "email" });
+    if (error) throw error;
+    heartbeatPresence._warned = false;
+  } catch (e) {
+    // Log only the first failure per session (missing last_seen column, etc.)
+    // so a broken presence write is visible instead of silently always-offline.
+    if (!heartbeatPresence._warned) { heartbeatPresence._warned = true; log("presence heartbeat: " + (e.message || e)); }
+  }
 }
 const isOnlineSeen = (seen) => {
   const t = new Date(seen).getTime();
   return isFinite(t) && Date.now() - t < ONLINE_WINDOW_MS;
 };
-const presenceHTML = (seen) => `<span class="presence${isOnlineSeen(seen) ? " on" : ""}" data-seen="${esc(seen || "")}"><i></i><b>${isOnlineSeen(seen) ? "online" : "offline"}</b></span>`;
+// Human "last active" for offline dots (online dots just say "online").
+function seenAgoText(seen, now) {
+  const t = new Date(seen).getTime();
+  if (!isFinite(t)) return "offline";
+  const s = Math.max(0, Math.floor(((now ?? Date.now()) - t) / 1000));
+  if (s < 60) return "active just now";
+  if (s < 3600) return `active ${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `active ${Math.floor(s / 3600)}h ago`;
+  return `active ${Math.floor(s / 86400)}d ago`;
+}
+const presenceLabel = (seen, now) => (isOnlineSeen(seen) ? "online" : seenAgoText(seen, now));
+const presenceHTML = (seen) => `<span class="presence${isOnlineSeen(seen) ? " on" : ""}" data-seen="${esc(seen || "")}"><i></i><b>${esc(presenceLabel(seen))}</b></span>`;
 function tickPresenceDots() {
   const now = Date.now();
   document.querySelectorAll(".presence[data-seen]").forEach((s) => {
@@ -439,7 +456,7 @@ function tickPresenceDots() {
       const on = isFinite(t) && now - t < ONLINE_WINDOW_MS;
       s.classList.toggle("on", on);
       const b = s.querySelector("b");
-      if (b) b.textContent = on ? "online" : "offline";
+      if (b) b.textContent = on ? "online" : seenAgoText(s.dataset.seen, now);
     } catch {}
   });
 }
