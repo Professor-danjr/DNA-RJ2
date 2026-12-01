@@ -197,6 +197,38 @@ const safeVideo = (u) => (typeof u === "string" && /^https?:/.test(u) ? u : "");
 const openCards = new Set();
 const cardHead = (key, top, sum) => `<button type="button" class="reqhead" data-expand="${esc(key)}" aria-expanded="${openCards.has(key)}"><span class="reqtop">${top}<span class="chev">›</span></span><span class="reqsum">${sum}</span></button>`;
 const cardDet = (key, inner) => `<div class="tdet" id="det-${esc(key)}"${openCards.has(key) ? "" : " hidden"}>${inner}</div>`;
+// Developer notification badge: ids the dev has viewed (expand a process
+// card, or Mark all viewed). Stored on this device; the floating badge keeps
+// its count until every actionable quote/ticket is viewed.
+const devSeenStore = {
+  read() { try { return new Set(JSON.parse(localStorage.getItem("dna_dev_seen") || "[]")); } catch { return new Set(); } },
+  write(s) { try { localStorage.setItem("dna_dev_seen", JSON.stringify([...s].slice(-500))); } catch {} },
+};
+let devSeen = devSeenStore.read();
+let isDevMode = false;
+let lastProcess = { quotes: [], tickets: [] };
+function markDevSeen(id) {
+  if (!id || devSeen.has(id)) return;
+  devSeen.add(id);
+  devSeenStore.write(devSeen);
+}
+const isActionable = (r) => ["pending", "processing", "open"].includes(String(r?.status || "").toLowerCase());
+function devUnviewed() {
+  return {
+    q: lastProcess.quotes.filter((r) => isActionable(r) && !devSeen.has(r.id)),
+    t: lastProcess.tickets.filter((r) => isActionable(r) && !devSeen.has(r.id)),
+  };
+}
+function updateDevBadge() {
+  const el = $("devBadgeEl"), n = $("devBadgeCountEl");
+  if (!el) return;
+  const { q, t } = devUnviewed();
+  const c = q.length + t.length;
+  if (n) n.textContent = c > 99 ? "99+" : String(c);
+  el.dataset.q = String(q.length);
+  el.dataset.t = String(t.length);
+  el.hidden = !(isDevMode && c > 0); // stays until everything is viewed
+}
 // Warranties: expiry = start + years/months/weeks/days (calendar-aware for
 // years/months), so the remaining time counts down by itself from date today.
 const warrantyExpiry = (from, d) => {
@@ -379,6 +411,39 @@ function myCallRooms(processingOnly) {
   return [...map.values()];
 }
 
+// Online presence: every signed-in account stamps clients.last_seen (~every
+// 30s). Developers see a live ONLINE dot per client in the ledger sections,
+// updating every second via the ticker below (no re-render).
+const ONLINE_WINDOW_MS = 90000; // seen within the last 90s = online
+async function heartbeatPresence() {
+  try {
+    if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey || !myEmail) return;
+    const now = Date.now();
+    if (now - (heartbeatPresence._last || 0) < 30000) return;
+    heartbeatPresence._last = now;
+    const { getSupabase: gs } = await import("./supabase-client.js");
+    const sb = await gs(cfg);
+    await sb.from("clients").upsert({ email: myEmail, last_seen: new Date().toISOString() }, { onConflict: "email" });
+  } catch {}
+}
+const isOnlineSeen = (seen) => {
+  const t = new Date(seen).getTime();
+  return isFinite(t) && Date.now() - t < ONLINE_WINDOW_MS;
+};
+const presenceHTML = (seen) => `<span class="presence${isOnlineSeen(seen) ? " on" : ""}" data-seen="${esc(seen || "")}"><i></i><b>${isOnlineSeen(seen) ? "online" : "offline"}</b></span>`;
+function tickPresenceDots() {
+  const now = Date.now();
+  document.querySelectorAll(".presence[data-seen]").forEach((s) => {
+    try {
+      const t = new Date(s.dataset.seen).getTime();
+      const on = isFinite(t) && now - t < ONLINE_WINDOW_MS;
+      s.classList.toggle("on", on);
+      const b = s.querySelector("b");
+      if (b) b.textContent = on ? "online" : "offline";
+    } catch {}
+  });
+}
+
 // Client presence heartbeat: mark my owned rooms seen-now (dev sees live online).
 async function heartbeatMyCalls() {
   try {
@@ -410,6 +475,8 @@ async function refreshProcess() {
     ]);
     if (q.error) throw q.error;
     if (t.error) throw t.error;
+    lastProcess = { quotes: q.data || [], tickets: t.data || [] };
+    updateDevBadge(); // badge counts unviewed even when the list didn't change
     // 1s freshness WITHOUT screen flicker: skip re-render when nothing changed.
     // (Check BEFORE touching the DOM — never blank the lists on a no-change tick.)
     const sig = JSON.stringify([q.data, t.data]);
@@ -494,14 +561,19 @@ function tickWarrantyCountdowns() {
   });
 }
 
-async function refreshLedger() {
-  const le = $("ledgerEl");
-  if (!le) return;
+async function refreshLedgerSections(force) {
+  if (refreshLedgerSections.busy) return; refreshLedgerSections.busy = true;
+  const ce = $("ledgerCertifiedEl"), ue = $("ledgerUncertifiedEl");
   try {
+    if (!ce && !ue) return;
+    // Auto ticks (every second) reuse fresh data; only refetch every 15s
+    // unless forced (manual Refresh, or a save/delete just changed data).
+    if (!force && Date.now() - (refreshLedgerSections._last || 0) < 15000 && (ce.dataset.done || ue.dataset.done)) return;
     const { getSupabase } = await import("./supabase-client.js");
     const sb = await getSupabase(cfg);
-    le.textContent = "Loading…";
-    const { data, error } = await sb.from("clients").select("*").order("created_at", { ascending: false }).limit(100);
+    if (ce) ce.textContent = "Loading…";
+    if (ue) ue.textContent = "Loading…";
+    const { data, error } = await sb.from("clients").select("*").order("created_at", { ascending: false }).limit(200);
     if (error) throw error;
     let warr = [];
     try {
@@ -514,15 +586,30 @@ async function refreshLedger() {
       const k = String(w.client_email || "").toLowerCase();
       (byEmail[k] = byEmail[k] || []).push(w);
     }
-    le.innerHTML = data.length ? data.map((r) => {
+    const row = (r) => {
       const ws = (byEmail[String(r.email || "").toLowerCase()] || []).map(warrantyRowHTML).join("");
-      return `<div class="t"><b>${esc(r.email)}</b><span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span>${ws}<div class="row"><button type="button" data-email="${esc(r.email)}" data-act="ledger-cert">Certify</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-del">Delete</button></div></div>`;
-    }).join("") : "No clients yet.";
+      const em = esc(r.email);
+      const acts = r.is_certified
+        ? `<div class="row"><button type="button" data-email="${em}" data-act="ledger-cert">Certify</button><button type="button" data-email="${em}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${em}" data-act="ledger-del">Delete</button></div>`
+        : `<div class="row"><button type="button" data-email="${em}" data-act="ledger-cert">Certify</button><button type="button" data-email="${em}" data-act="ledger-del">Delete</button></div>`;
+      return `<div class="t"><b>${em}</b>${presenceHTML(r.last_seen)}<span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span>${ws}${acts}</div>`;
+    };
+    const cert = data.filter((r) => r.is_certified), uncert = data.filter((r) => !r.is_certified);
+    const onCount = (arr) => arr.filter((r) => isOnlineSeen(r.last_seen)).length;
+    if (ce) ce.innerHTML = cert.length ? cert.map(row).join("") : "No certified clients yet.";
+    if (ue) ue.innerHTML = uncert.length ? uncert.map(row).join("") : "No non-certified clients — everyone is certified.";
+    const cd = $("devCertifiedDesc"), ud = $("devUncertifiedDesc");
+    if (cd) cd.textContent = cert.length ? `${cert.length} certified · ${onCount(cert)} online — tap to view` : "No certified clients yet — tap to view";
+    if (ud) ud.textContent = uncert.length ? `${uncert.length} waiting · ${onCount(uncert)} online — tap to view` : "All clear — tap to view";
+    refreshLedgerSections._last = Date.now();
+    if (ce) ce.dataset.done = "1";
+    if (ue) ue.dataset.done = "1";
   } catch (e) {
     const msg = "Ledger: " + (e.message || e);
-    le.textContent = msg;
+    if (ce) ce.textContent = msg;
+    if (ue) ue.textContent = msg;
     log(msg);
-  }
+  } finally { refreshLedgerSections.busy = false; }
 }
 
 // Certify dialog: developer types a custom serial + product/service + duration
@@ -534,31 +621,78 @@ const CERT_PRESETS = {
   battery: { product: "LiFePO₄ battery", years: 8, months: 0, weeks: 0, days: 0 },
   work: { product: "Workmanship", years: 2, months: 0, weeks: 0, days: 0 },
 };
-function certDuration() {
-  const n = (id) => Math.max(0, parseInt($(id)?.value || "0", 10) || 0);
-  return { years: n("certYearsInput"), months: n("certMonthsInput"), weeks: n("certWeeksInput"), days: n("certDaysInput") };
+function certRowHTML(n, p) {
+  p = p || {};
+  return `<div class="certrow"><div class="certrowhead"><b>Product #${n}</b><button type="button" data-certremove>Remove</button></div>`
+    + `<label class="fld">Custom serial number<input type="text" class="cSerial" placeholder="e.g. DNA-2026-0001" autocomplete="off" value="${esc(p.serial || "")}" /></label>`
+    + `<label class="fld">Product / Service<input type="text" class="cProduct" placeholder="e.g. Deye 6kW Hybrid Inverter" autocomplete="off" value="${esc(p.product || "")}" /></label>`
+    + `<div class="certgrid">`
+    + `<label class="fld">Years<input type="number" class="cYears" min="0" max="50" value="${p.years | 0}" /></label>`
+    + `<label class="fld">Months<input type="number" class="cMonths" min="0" max="36" value="${p.months | 0}" /></label>`
+    + `<label class="fld">Weeks<input type="number" class="cWeeks" min="0" max="52" value="${p.weeks | 0}" /></label>`
+    + `<label class="fld">Days<input type="number" class="cDays" min="0" max="365" value="${p.days | 0}" /></label>`
+    + `</div><div class="certlive" data-live></div></div>`;
+}
+function certAddRow(preset) {
+  const box = $("certRowsEl");
+  if (!box) return null;
+  // Fill an untouched empty row first instead of stacking blanks.
+  const empty = [...box.querySelectorAll(".certrow")].find((r) =>
+    !r.querySelector(".cSerial").value.trim() && !r.querySelector(".cProduct").value.trim()
+    && !(+r.querySelector(".cYears").value || +r.querySelector(".cMonths").value || +r.querySelector(".cWeeks").value || +r.querySelector(".cDays").value));
+  if (empty && preset) {
+    empty.querySelector(".cProduct").value = preset.product;
+    empty.querySelector(".cYears").value = preset.years;
+    empty.querySelector(".cMonths").value = preset.months;
+    empty.querySelector(".cWeeks").value = preset.weeks;
+    empty.querySelector(".cDays").value = preset.days;
+    refreshCertLive();
+    try { empty.querySelector(".cSerial").focus(); } catch {}
+    return empty;
+  }
+  const n = box.querySelectorAll(".certrow").length + 1;
+  box.insertAdjacentHTML("beforeend", certRowHTML(n, preset));
+  refreshCertLive();
+  try { box.lastElementChild.querySelector(preset ? ".cSerial" : ".cSerial").focus(); } catch {}
+  return box.lastElementChild;
+}
+function certRows() {
+  return [...($("certRowsEl")?.querySelectorAll(".certrow") || [])].map((r) => ({
+    el: r,
+    serial: (r.querySelector(".cSerial").value || "").trim().toUpperCase(),
+    product: (r.querySelector(".cProduct").value || "").trim(),
+    years: Math.max(0, parseInt(r.querySelector(".cYears").value || "0", 10) || 0),
+    months: Math.max(0, parseInt(r.querySelector(".cMonths").value || "0", 10) || 0),
+    weeks: Math.max(0, parseInt(r.querySelector(".cWeeks").value || "0", 10) || 0),
+    days: Math.max(0, parseInt(r.querySelector(".cDays").value || "0", 10) || 0),
+  }));
 }
 function refreshCertLive() {
-  const el = $("certLiveEl");
-  if (!el || $("certDialogEl")?.hidden) return;
-  const d = certDuration();
-  const total = d.years + d.months + d.weeks + d.days;
-  if (!total) { el.innerHTML = `Enter a warranty length above — years, months, weeks or days.`; return; }
-  const exp = warrantyExpiry(Date.now(), d);
-  const L = warrantyLeft(exp.getTime());
-  el.innerHTML = `Covers until <b>${esc(fmtDate(exp))}</b><br>Remaining: <span class="cd">${esc(warrantyLeftText(L))}</span><br><span style="opacity:.7">years · months · weeks · days · time — counting down from today.</span>`;
+  const box = $("certRowsEl");
+  if (!box || $("certDialogEl")?.hidden) return;
+  box.querySelectorAll(".certrow").forEach((r, i) => {
+    const live = r.querySelector("[data-live]");
+    if (!live) return;
+    const q = (s) => Math.max(0, parseInt(r.querySelector(s).value || "0", 10) || 0);
+    const total = q(".cYears") + q(".cMonths") + q(".cWeeks") + q(".cDays");
+    if (!total) { live.innerHTML = `Enter a warranty length above — years, months, weeks or days.`; return; }
+    const exp = warrantyExpiry(Date.now(), { years: q(".cYears"), months: q(".cMonths"), weeks: q(".cWeeks"), days: q(".cDays") });
+    const L = warrantyLeft(exp.getTime());
+    live.innerHTML = `Covers until <b>${esc(fmtDate(exp))}</b> · Remaining: <span class="cd">${esc(warrantyLeftText(L))}</span>`;
+  });
+  // Keep the Product # labels in order after removals.
+  box.querySelectorAll(".certrow").forEach((r, i) => { const b = r.querySelector(".certrowhead b"); if (b) b.textContent = `Product #${i + 1}`; });
 }
 function openCertDialog(email) {
   certEmail = email;
   if ($("certEmailEl")) $("certEmailEl").textContent = email;
-  if ($("certSerialInput")) $("certSerialInput").value = "";
-  if ($("certProductInput")) $("certProductInput").value = "";
-  if ($("certNoteEl")) $("certNoteEl").textContent = "Warranty starts today and counts down by itself.";
+  if ($("certRowsEl")) $("certRowsEl").innerHTML = "";
+  certAddRow(null); // start with one blank product row
+  if ($("certNoteEl")) $("certNoteEl").textContent = "Warranties start today and count down by themselves.";
   if ($("certDialogEl")) $("certDialogEl").hidden = false;
   refreshCertLive();
   if (certTick) clearInterval(certTick);
   certTick = setInterval(refreshCertLive, 1000);
-  setTimeout(() => { try { $("certSerialInput")?.focus(); } catch {} }, 50);
 }
 function closeCertDialog() {
   if ($("certDialogEl")) $("certDialogEl").hidden = true;
@@ -650,6 +784,7 @@ async function boot() {
   initScrollAutoplay();
   tickClock(); setInterval(tickClock, 10000);
   tickWarrantyCountdowns(); setInterval(tickWarrantyCountdowns, 1000);
+  tickPresenceDots(); setInterval(tickPresenceDots, 1000); // ONLINE dots flip live every second
   paintCompany();
   paint();
   applyAdmin();
@@ -1134,48 +1269,64 @@ async function boot() {
   // no manual serial check. The remaining time ticks live via data-exp spans.
   on("certCancelBtn", () => closeCertDialog());
   on("certDialogEl", (e) => { if (e.target && e.target.id === "certDialogEl") closeCertDialog(); });
-  ["certYearsInput", "certMonthsInput", "certWeeksInput", "certDaysInput"].forEach((id) => {
-    const el = $(id);
-    if (el) el.addEventListener("input", refreshCertLive);
-  });
+  on("certAddRowBtn", () => certAddRow(null));
+  if ($("certRowsEl")) {
+    $("certRowsEl").addEventListener("input", refreshCertLive);
+    $("certRowsEl").addEventListener("click", (e) => {
+      const rm = e.target.closest?.("[data-certremove]");
+      if (!rm) return;
+      const box = $("certRowsEl");
+      if (box.querySelectorAll(".certrow").length <= 1) {
+        // Keep at least one row: just clear it.
+        const r = box.querySelector(".certrow");
+        r.querySelectorAll("input").forEach((i) => { i.value = i.type === "number" ? 0 : ""; });
+      } else rm.closest(".certrow").remove();
+      refreshCertLive();
+    });
+  }
   if ($("certPresetsEl")) $("certPresetsEl").addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-certpreset]");
     if (!b) return;
     const p = CERT_PRESETS[b.dataset.certpreset];
     if (!p) return;
-    if ($("certProductInput")) $("certProductInput").value = p.product;
-    if ($("certYearsInput")) $("certYearsInput").value = p.years;
-    if ($("certMonthsInput")) $("certMonthsInput").value = p.months;
-    if ($("certWeeksInput")) $("certWeeksInput").value = p.weeks;
-    if ($("certDaysInput")) $("certDaysInput").value = p.days;
-    refreshCertLive();
+    certAddRow(p); // preset = one tap adds a prefilled product row
   });
   on("certSaveBtn", async () => {
     const note = $("certNoteEl"), btn = $("certSaveBtn");
-    const serial = ($("certSerialInput")?.value || "").trim().toUpperCase();
-    const product = ($("certProductInput")?.value || "").trim();
-    const d = certDuration();
     if (!certEmail) return;
-    if (!serial) { if (note) note.textContent = "Type a custom serial number first."; try { $("certSerialInput")?.focus(); } catch {} return; }
-    if (!product) { if (note) note.textContent = "Type the product or service first."; try { $("certProductInput")?.focus(); } catch {} return; }
-    if (!d.years && !d.months && !d.weeks && !d.days) { if (note) note.textContent = "Enter a warranty length — years, months, weeks or days."; return; }
+    // Fully empty rows are ignored; the rest must be complete.
+    const rows = certRows().filter((r) => r.serial || r.product || r.years || r.months || r.weeks || r.days);
+    if (!rows.length) { if (note) note.textContent = "Add at least one product with serial and warranty length."; return; }
+    const seen = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], label = `Product #${i + 1}`;
+      if (!r.serial) { if (note) note.textContent = `${label}: type a custom serial number.`; try { r.el.querySelector(".cSerial").focus(); } catch {} return; }
+      if (!r.product) { if (note) note.textContent = `${label}: type the product or service.`; try { r.el.querySelector(".cProduct").focus(); } catch {} return; }
+      if (!r.years && !r.months && !r.weeks && !r.days) { if (note) note.textContent = `${label}: enter a warranty length.`; return; }
+      if (seen.has(r.serial)) { if (note) note.textContent = `${label}: duplicate serial ${r.serial}.`; return; }
+      seen.add(r.serial);
+    }
     const startAt = new Date();
-    const expiresAt = warrantyExpiry(startAt, d);
-    const row = { serial, client_email: certEmail, product, years: d.years, months: d.months, weeks: d.weeks, days: d.days, start_at: startAt.toISOString(), expires_at: expiresAt.toISOString() };
+    const payload = rows.map((r) => {
+      const expiresAt = warrantyExpiry(startAt, r);
+      return { serial: r.serial, client_email: certEmail, product: r.product, years: r.years, months: r.months, weeks: r.weeks, days: r.days, start_at: startAt.toISOString(), expires_at: expiresAt.toISOString() };
+    });
     try {
       if (btn) btn.disabled = true;
-      if (note) note.textContent = "Saving…";
+      if (note) note.textContent = `Saving ${payload.length} warrant${payload.length > 1 ? "ies" : "y"}…`;
       const { getSupabase } = await import("./supabase-client.js");
       const sb = await getSupabase(cfg);
-      const { error } = await sb.from("warranties").upsert(row, { onConflict: "serial" });
-      if (error) throw error;
+      for (const row of payload) {
+        const { error } = await sb.from("warranties").upsert(row, { onConflict: "serial" });
+        if (error) throw error;
+      }
       const { error: cErr, data: cData } = await sb.from("clients").update({ is_certified: true, certified_at: new Date().toISOString() }).eq("email", certEmail).select("email");
       if (cErr) throw cErr;
       if (!cData?.length) throw new Error("blocked by database policy — run the setup SQL.");
-      localWarranties.write(row);
-      log(`ledger: ${certEmail} certified + warranty ${serial} until ${expiresAt.toLocaleDateString()}.`);
+      payload.forEach(localWarranties.write);
+      log(`ledger: ${certEmail} certified + ${payload.length} warranties (${payload.map((r) => r.serial).join(", ")}).`);
       closeCertDialog();
-      refreshLedger();
+      refreshLedgerSections(true);
     } catch (err) {
       if (note) note.textContent = "Save failed: " + (err.message || err);
       log("ledger cert: " + (err.message || err));
@@ -1272,7 +1423,16 @@ async function boot() {
 
   on("processQuotesRefreshBtn", refreshProcess);
   on("processTicketsRefreshBtn", refreshProcess);
-  on("ledgerRefreshBtn", refreshLedger);
+  // Floating dev notification: jump to the section that still has unviewed items.
+  on("devBadgeEl", () => {
+    gotoTab("trackPageEl");
+    const q = +($("devBadgeEl")?.dataset.q || 0);
+    showDevView(q > 0 ? "process-quotes" : "process-tickets");
+  });
+  on("processQuotesSeenBtn", () => { lastProcess.quotes.forEach((r) => markDevSeen(r.id)); updateDevBadge(); });
+  on("processTicketsSeenBtn", () => { lastProcess.tickets.forEach((r) => markDevSeen(r.id)); updateDevBadge(); });
+  on("ledgerCertifiedRefreshBtn", () => refreshLedgerSections(true));
+  on("ledgerUncertifiedRefreshBtn", () => refreshLedgerSections(true));
   // Client Track menu: My quotes / My tickets open as separate sub-pages with Back,
   // so long lists never mix.
   function showClientView(name) {
@@ -1283,14 +1443,15 @@ async function boot() {
     if ($("myWarrantiesGroupEl")) $("myWarrantiesGroupEl").hidden = name !== "warranties";
     if (name === "warranties") refreshMyWarranties();
   }
-  // Developer Track menu: cards open Process / Ledger as sub-pages with Back.
+  // Developer Track menu: cards open Process / Certified / Non-certified as sub-pages with Back.
   function showDevView(name) {
     if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = name !== "menu";
     if ($("processQuotesGroupEl")) $("processQuotesGroupEl").hidden = name !== "process-quotes";
     if ($("processTicketsGroupEl")) $("processTicketsGroupEl").hidden = name !== "process-tickets";
-    if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = name !== "ledger";
+    if ($("ledgerCertifiedGroupEl")) $("ledgerCertifiedGroupEl").hidden = name !== "certified";
+    if ($("ledgerUncertifiedGroupEl")) $("ledgerUncertifiedGroupEl").hidden = name !== "uncertified";
     if (name === "process-quotes" || name === "process-tickets") refreshProcess();
-    if (name === "ledger") refreshLedger();
+    if (name === "certified" || name === "uncertified") refreshLedgerSections();
   }
   // Private video call for one quote/ticket. Same room id on both sides
   // (dna-<record id>); whoever arrives first waits in the call lobby.
@@ -1374,6 +1535,10 @@ async function boot() {
   }
   setInterval(heartbeatMyCalls, 45000);
   setInterval(checkCallInvites, 5000);
+  setInterval(heartbeatPresence, 15000); // online stamp for the ledger (~30s throttle inside)
+  heartbeatPresence();
+  // Developer badge stays fresh even off the Track tab (cheap: skips work on no-change).
+  setInterval(() => { try { if (isDevMode && $("trackPageEl")?.hidden) refreshProcess(); } catch {} }, 30000);
   window.__dnaTestInvite = (kind, id) => showInviteSheet(kind, id, "dna-" + id); // manual preview of the invite sheet
   // AUTOMATIC REFRESH: no more manual Refresh taps. Every SECOND the visible
   // view re-syncs (Track list / Process list) — but the screen only re-renders
@@ -1386,11 +1551,14 @@ async function boot() {
       if (!$("trackPageEl")?.hidden) {
         refreshTrack();
         if (!$("processQuotesGroupEl")?.hidden || !$("processTicketsGroupEl")?.hidden) refreshProcess();
+        // Ledger presence re-syncs (throttled 15s inside); the ONLINE dots
+        // themselves flip every second via tickPresenceDots.
+        if (!$("ledgerCertifiedGroupEl")?.hidden || !$("ledgerUncertifiedGroupEl")?.hidden) refreshLedgerSections();
       }
     } catch {}
   }
   setInterval(autoRefresh, 1000);
-  const wakeUp = () => { try { if (!document.hidden) { autoRefresh(); heartbeatMyCalls(); checkCallInvites(); } } catch {} };
+  const wakeUp = () => { try { if (!document.hidden) { autoRefresh(); heartbeatMyCalls(); heartbeatPresence(); checkCallInvites(); } } catch {} };
   document.addEventListener("visibilitychange", wakeUp);
   window.addEventListener("focus", wakeUp);
   $("trackPageEl")?.addEventListener("click", async (e) => {
@@ -1405,9 +1573,15 @@ async function boot() {
       const key = ex.dataset.expand;
       const d = document.getElementById("det-" + key);
       if (d) {
+        const wasHidden = d.hidden;
         d.hidden = !d.hidden;
         ex.setAttribute("aria-expanded", String(!d.hidden));
         if (d.hidden) openCards.delete(key); else openCards.add(key);
+        // Developer viewed this quote/ticket: drop it from the badge count.
+        if (wasHidden && (key.startsWith("dq-") || key.startsWith("dt-"))) {
+          markDevSeen(key.slice(3));
+          updateDevBadge();
+        }
       }
       return;
     }
@@ -1438,7 +1612,7 @@ async function boot() {
           if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
           localWarranties.remove(serial);
           log(`ledger: warranty ${serial} removed.`);
-          refreshLedger();
+          refreshLedgerSections(true);
         } catch (err) { log("ledger: " + (err.message || err)); b.disabled = false; }
         return;
       }
@@ -1456,7 +1630,7 @@ async function boot() {
           if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
         } else return;
         log(`ledger: ${em} -> ${act}.`);
-        refreshLedger();
+        refreshLedgerSections(true);
       } catch (err) { log("ledger: " + (err.message || err)); b.disabled = false; }
       return;
     }
@@ -1497,6 +1671,7 @@ async function boot() {
       if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
       myEmail = user?.email || null;
+      if (myEmail) { try { heartbeatPresence(); } catch {} } // stamp online at once, don't wait for the 15s tick
       // Guest quotes survive registration: stamp this device's ownerless rows
       // with the new account email (local + best-effort Supabase), so the
       // quote follows the account to any device and never vanishes.
@@ -1517,12 +1692,15 @@ async function boot() {
         try { refreshTrack(); } catch {}
       }
       const dev = isDeveloper(user);
+      isDevMode = dev;
+      updateDevBadge();
       if (dev && !adminUnlocked) { adminUnlocked = true; applyAdmin(); } // devs always see Backend keys + System log
       if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = !dev;
       if (!dev) {
         if ($("processQuotesGroupEl")) $("processQuotesGroupEl").hidden = true;
         if ($("processTicketsGroupEl")) $("processTicketsGroupEl").hidden = true;
-        if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = true;
+        if ($("ledgerCertifiedGroupEl")) $("ledgerCertifiedGroupEl").hidden = true;
+        if ($("ledgerUncertifiedGroupEl")) $("ledgerUncertifiedGroupEl").hidden = true;
       } else if (showDevView.lastDev !== true) {
         showDevView("menu"); // fresh dev login -> start at cards menu
       }

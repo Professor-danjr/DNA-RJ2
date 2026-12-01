@@ -339,6 +339,12 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 .certback[hidden] { display: none; }
 .certcard { width: 100%; max-width: 430px; background: #141821; border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 20px 18px; color: #fff; box-shadow: 0 18px 50px rgba(0,0,0,0.5); max-height: calc(100vh - 60px); overflow-y: auto; }
 .certcard h3 { margin: 0; font-size: 1rem; }
+/* Multi-product rows inside the certify dialog. */
+.certrow { border: 1px dashed rgba(255,255,255,0.2); border-radius: 14px; padding: 12px; margin-top: 10px; }
+.certrowhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.certrowhead b { font-size: 0.85rem; }
+.certrowhead button { padding: 4px 12px; font-size: 0.72rem; border-radius: 999px; }
+#certAddRowBtn { width: 100%; margin-top: 10px; border-style: dashed; }
 .certsub { margin: 2px 0 10px; font-size: 0.8rem; color: #9aa3b2; overflow-wrap: anywhere; }
 .certpresets { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; }
 .certpresets button { padding: 6px 12px; font-size: 0.75rem; border-radius: 999px; }
@@ -352,6 +358,18 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 .wres .cd { font-variant-numeric: tabular-nums; font-weight: 700; }
 /* Per-client warranty rows inside the developer ledger. */
 .wrow { margin-top: 8px; background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; font-size: 0.8rem; line-height: 1.6; }
+/* Real-time online presence dot (developer ledger). Green = seen <90s ago. */
+.presence { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 800; margin-left: 8px; vertical-align: middle; color: var(--sub); }
+.presence i { width: 9px; height: 9px; border-radius: 50%; background: #5f6b7a; flex: 0 0 auto; }
+.presence.on { color: #7bed9f; }
+.presence.on i { background: #2ecc71; box-shadow: 0 0 8px #2ecc71; animation: blink 1.6s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.45; } }
+/* Floating developer notification: unviewed quotes/tickets, stays until viewed. */
+.devbadge { position: fixed; z-index: 12; left: 12px; bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 999px; background: #b3261e; border: 1px solid rgba(255,255,255,0.25); color: #fff; font-weight: 800; font-size: 0.85rem; box-shadow: 0 10px 30px rgba(0,0,0,0.55); animation: badgepulse 2s ease-in-out infinite; }
+.devbadge[hidden] { display: none; }
+.devbadge b { background: #fff; color: #b3261e; border-radius: 999px; min-width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; padding: 0 6px; }
+.devbadge:active { transform: scale(0.94); }
+@keyframes badgepulse { 50% { box-shadow: 0 10px 34px rgba(179,38,30,0.75); } }
 .wrow .row { margin-top: 6px; }
 .wrow .row button { padding: 4px 12px; font-size: 0.75rem; }
 /* Client warranty countdown (Track tab → My warranties): big live numbers. */

@@ -95,14 +95,15 @@
 </div>
 </section>
 <section class="page" role="tabpanel" id="trackPageEl" aria-labelledby="tab-track" hidden>
-<div class="group" id="devMenuGroupEl" hidden><div class="group-title">Developer</div><div class="cell col"><button type="button" class="menucard" data-devview="process-quotes"><span class="svcnum">01</span><b>Process quotes</b><span class="desc">Review and update all quote requests</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="process-tickets"><span class="svcnum">02</span><b>Process tickets</b><span class="desc">Review and resolve support tickets</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="ledger"><span class="svcnum">03</span><b>Client ledger</b><span class="desc">Certify clients for Report an Issue</span><span class="svcplus">›</span></button></div></div>
+<div class="group" id="devMenuGroupEl" hidden><div class="group-title">Developer</div><div class="cell col"><button type="button" class="menucard" data-devview="process-quotes"><span class="svcnum">01</span><b>Process quotes</b><span class="desc">Review and update all quote requests</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="process-tickets"><span class="svcnum">02</span><b>Process tickets</b><span class="desc">Review and resolve support tickets</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="certified"><span class="svcnum">03</span><b>Certified clients</b><span class="desc" id="devCertifiedDesc">Certified accounts — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="uncertified"><span class="svcnum">04</span><b>Non-certified clients</b><span class="desc" id="devUncertifiedDesc">Waiting accounts — tap to view</span><span class="svcplus">›</span></button></div></div>
 <div class="group" id="myRequestsGroupEl"><div class="group-title">My requests</div><div class="cell col"><button type="button" class="menucard" data-clientview="quotes"><span class="svcnum">01</span><b>My quotes</b><span class="desc" id="myQuotesDesc">Your quote requests — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-clientview="tickets"><span class="svcnum">02</span><b>My tickets</b><span class="desc" id="myTicketsDesc">Your support tickets — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-clientview="warranties"><span class="svcnum">03</span><b>My warranties</b><span class="desc" id="myWarrantiesDesc">Your products under warranty — tap to view</span><span class="svcplus">›</span></button><div class="row"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div></div></div>
 <div class="group" id="myQuotesGroupEl" hidden><div class="group-title">My quotes</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myQuotesRefreshBtn">Refresh</button></div><div id="trackQuotesEl" class="tracklist">No quotes yet.</div></div></div>
 <div class="group" id="myTicketsGroupEl" hidden><div class="group-title">My tickets</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myTicketsRefreshBtn">Refresh</button></div><div id="trackTicketsEl" class="tracklist">No tickets yet.</div></div></div>
 <div class="group" id="myWarrantiesGroupEl" hidden><div class="group-title">My warranties</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myWarrantiesRefreshBtn">Refresh</button></div><div id="trackWarrantiesEl" class="tracklist">No warranties yet.</div></div></div>
-<div class="group" id="processQuotesGroupEl" hidden><div class="group-title">Quotes (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processQuotesRefreshBtn">Refresh</button></div><div id="processQuotesEl" class="tracklist">No quotes.</div></div></div>
-<div class="group" id="processTicketsGroupEl" hidden><div class="group-title">Tickets (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processTicketsRefreshBtn">Refresh</button></div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
-<div class="group" id="ledgerGroupEl" hidden><div class="group-title">Client ledger (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="ledgerRefreshBtn">Refresh</button></div><div class="cell-sub">Every signed-up account appears here. Certify a client after DNA-RJ2 installs their system — only certified clients can use Report an Issue.</div><div id="ledgerEl" class="tracklist">No clients yet.</div></div></div>
+<div class="group" id="processQuotesGroupEl" hidden><div class="group-title">Quotes (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processQuotesRefreshBtn">Refresh</button><button id="processQuotesSeenBtn">Mark all viewed</button></div><div id="processQuotesEl" class="tracklist">No quotes.</div></div></div>
+<div class="group" id="processTicketsGroupEl" hidden><div class="group-title">Tickets (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processTicketsRefreshBtn">Refresh</button><button id="processTicketsSeenBtn">Mark all viewed</button></div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
+<div class="group" id="ledgerCertifiedGroupEl" hidden><div class="group-title">Certified clients (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="ledgerCertifiedRefreshBtn">Refresh</button></div><div class="cell-sub">Verified installations — only these accounts can use Report an Issue. Certify adds more warranties to an account.</div><div id="ledgerCertifiedEl" class="tracklist">No certified clients yet.</div></div></div>
+<div class="group" id="ledgerUncertifiedGroupEl" hidden><div class="group-title">Non-certified clients (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="ledgerUncertifiedRefreshBtn">Refresh</button></div><div class="cell-sub">Every signed-up account starts here. Certify a client after DNA-RJ2 installs their system.</div><div id="ledgerUncertifiedEl" class="tracklist">No non-certified clients.</div></div></div>
 <div class="group" id="adminLogGroupEl" hidden><div class="group-title">System log</div><div class="cell col"><pre class="log" id="logEl"></pre></div></div>
 </section>
 <section class="page" role="tabpanel" id="profilePageEl" aria-labelledby="tab-profile" hidden>
@@ -131,27 +132,21 @@
 <a class="fab plain" href="https://m.me/anonsoftwares.danilojr" target="_blank" rel="noopener" aria-label="Chat with us on Messenger"><img src="src/images/messenger-logo.png" alt="" /></a>
 <a class="fab" href="https://maps.app.goo.gl/pXd3HRVBvdVna6m18?g_st=ac" target="_blank" rel="noopener" aria-label="Find us on Google Maps"><img src="src/images/maps-logo.png" alt="" /></a>
 </div>
+<button type="button" id="devBadgeEl" class="devbadge" hidden>🔔 <b id="devBadgeCountEl">0</b><span>new</span></button>
 <div class="certback" id="certDialogEl" hidden>
 <div class="certcard" role="dialog" aria-modal="true" aria-labelledby="certTitleEl">
 <h3 id="certTitleEl">Certify client</h3>
 <p class="certsub" id="certEmailEl"></p>
-<label class="fld">Custom serial number<input type="text" id="certSerialInput" placeholder="e.g. DNA-2026-0001" autocomplete="off" /></label>
-<label class="fld">Product / Service<input type="text" id="certProductInput" placeholder="e.g. Deye 6kW Hybrid Inverter" autocomplete="off" /></label>
+<div id="certRowsEl"></div>
+<div class="row"><button type="button" id="certAddRowBtn">+ Add product</button></div>
 <div class="certpresets" id="certPresetsEl">
 <button type="button" data-certpreset="panels">Panels 15y</button>
 <button type="button" data-certpreset="deye">Deye 10y</button>
 <button type="button" data-certpreset="battery">Battery 8y</button>
 <button type="button" data-certpreset="work">Workmanship 2y</button>
 </div>
-<div class="certgrid">
-<label class="fld">Years<input type="number" id="certYearsInput" min="0" max="50" value="1" /></label>
-<label class="fld">Months<input type="number" id="certMonthsInput" min="0" max="36" value="0" /></label>
-<label class="fld">Weeks<input type="number" id="certWeeksInput" min="0" max="52" value="0" /></label>
-<label class="fld">Days<input type="number" id="certDaysInput" min="0" max="365" value="0" /></label>
-</div>
-<div class="certlive" id="certLiveEl"></div>
-<div class="row"><button class="primary" id="certSaveBtn">Save warranty</button><button id="certCancelBtn">Cancel</button></div>
-<small class="muted" id="certNoteEl">Warranty starts today and counts down by itself.</small>
+<div class="row"><button class="primary" id="certSaveBtn">Save warranties</button><button id="certCancelBtn">Cancel</button></div>
+<small class="muted" id="certNoteEl">Warranties start today and count down by themselves.</small>
 </div>
 </div>
 </div>

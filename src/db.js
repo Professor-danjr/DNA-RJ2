@@ -219,8 +219,10 @@ create table if not exists clients (
   user_id uuid,
   is_certified boolean default false,
   certified_at timestamptz,
+  last_seen timestamptz,
   created_at timestamptz default now()
 );
+alter table clients add column if not exists last_seen timestamptz;
 alter table clients enable row level security;
 create policy "open insert clients" on clients for insert with check (true);
 create policy "open read clients" on clients for select using (true);
