@@ -28,14 +28,19 @@ function encryptPush(serverPubB64u, authB64u, data) {
   ecdh.generateKeys();
   const asPub = ecdh.getPublicKey();
   const shared = ecdh.computeSecret(uaPub);
-  const prk = crypto.createHmac("sha256", auth).update(shared).digest(); // Extract(auth, shared)
-  const ctx = Buffer.concat([Buffer.from("WebPush: info\0", "utf8"), uaPub, asPub]);
-  const cek = hkdfExpand(prk, Buffer.concat([Buffer.from("Content-Encoding: aes128gcm\0", "utf8"), ctx]), 16);
-  const nonce = hkdfExpand(prk, Buffer.concat([Buffer.from("Content-Encoding: nonce\0", "utf8"), ctx]), 12);
+  const hmac = (key, ...parts) => crypto.createHmac("sha256", key).update(Buffer.concat(parts)).digest();
+  // 1. Combine ECDH + auth secrets into IKM (NOT directly into CEK/nonce!).
+  const prkKey = hmac(auth, shared);
+  const keyInfo = Buffer.concat([Buffer.from("WebPush: info\0", "utf8"), uaPub, asPub]);
+  const ikm = hmac(prkKey, Buffer.concat([keyInfo, Buffer.from([0x01])]));
+  // 2. RFC8188 KDF keyed by the per-message salt.
+  const salt = crypto.randomBytes(16);
+  const prk = hmac(salt, ikm);
+  const cek = hmac(prk, Buffer.concat([Buffer.from("Content-Encoding: aes128gcm\0", "utf8"), Buffer.from([0x01])])).slice(0, 16);
+  const nonce = hmac(prk, Buffer.concat([Buffer.from("Content-Encoding: nonce\0", "utf8"), Buffer.from([0x01])])).slice(0, 12);
   const cipher = crypto.createCipheriv("aes-128-gcm", cek, nonce);
   const padded = Buffer.concat([Buffer.from(data, "utf8"), Buffer.from([0x02])]);
   const ct = Buffer.concat([cipher.update(padded), cipher.final(), cipher.getAuthTag()]);
-  const salt = crypto.randomBytes(16);
   const header = Buffer.concat([salt, Buffer.from([0x00, 0x00, 0x10, 0x00]), Buffer.from([0x41]), asPub]);
   return Buffer.concat([header, ct]);
 }
