@@ -270,4 +270,16 @@ create policy "open insert call_rooms" on call_rooms for insert with check (true
 create policy "open read call_rooms" on call_rooms for select using (true);
 create policy "open update call_rooms" on call_rooms for update using (true) with check (true);
 create policy "open delete call_rooms" on call_rooms for delete using (true);
+-- Phone-bar push subscriptions (one row per subscribed device; read is server-only via service key).
+create table if not exists push_subs (
+  endpoint text primary key,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz default now()
+);
+alter table push_subs enable row level security;
+drop policy if exists "anon insert push_subs" on push_subs;
+drop policy if exists "anon delete push_subs" on push_subs;
+create policy "anon insert push_subs" on push_subs for insert to anon with check (true);
+create policy "anon delete push_subs" on push_subs for delete to anon using (true);
 `;

@@ -4,6 +4,7 @@ import { openCall } from "./call.js";
 import { registerPasskey, loginPasskey, listLocalCreds } from "./webauthn.js";
 import { company } from "./company.js";
 import { saveQuote, saveTicket, listMine, clearDevice, deviceRecords, adoptDeviceRows } from "./db.js";
+import { notifyPushServer } from "./push-client.js";
 
 const $ = (id) => document.getElementById(id);
 const log = (...a) => {
@@ -1020,6 +1021,40 @@ async function boot() {
     try { await testSupabase(cfg); log("Supabase: reachable"); }
     catch (e) { log("Supabase: " + (e.message || e)); }
   });
+  // Phone-bar push notifications (admin/dev only): one toggle per device.
+  async function paintPushToggle() {
+    const btn = $("pushToggleBtn"), st = $("pushStatusEl");
+    if (!btn || !st) return;
+    try {
+      const { pushStatus } = await import("./push-client.js");
+      const s = await pushStatus();
+      if (s === "subscribed") { btn.textContent = "Disable push notifications"; st.textContent = "✅ Naka-on ang phone-bar alerts sa device na ito."; }
+      else if (s === "denied") { btn.textContent = "Enable push notifications"; st.textContent = "⛔ Naka-block ang notifications — i-allow sa browser/phone settings."; }
+      else if (s === "unsupported") { btn.textContent = "Enable push notifications"; st.textContent = "Hindi supported ng browser na ito (gumagana sa Chrome/Android; sa iPhone kailangan naka-Add to Home Screen)."; }
+      else { btn.textContent = "Enable push notifications"; st.textContent = "Phone-bar alerts for new quotes/tickets (this device, admin only)."; }
+    } catch {}
+  }
+  on("pushToggleBtn", async () => {
+    const btn = $("pushToggleBtn"), st = $("pushStatusEl");
+    try {
+      const { pushStatus, pushEnable, pushDisable } = await import("./push-client.js");
+      const s = await pushStatus();
+      if (btn) btn.disabled = true;
+      if (s === "subscribed") {
+        await pushDisable();
+        if (st) st.textContent = "Naka-off na ang push notifications sa device na ito.";
+        log("push: unsubscribed this device.");
+      } else {
+        await pushEnable();
+        log("push: subscribed this device.");
+      }
+    } catch (e) {
+      if (st) st.textContent = "Push failed: " + (e.message || e);
+      log("push: " + (e.message || e));
+    }
+    finally { if (btn) btn.disabled = false; paintPushToggle(); }
+  });
+  paintPushToggle();
 
   // ---- Detailed quote form: categorized appliance loads ----
   const qv = (id) => ($(id)?.value || "").trim();
@@ -1353,6 +1388,7 @@ async function boot() {
       uplSet(100, "Submitted!");
       if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received${billUrl ? " with bill file" : ""}. We will reply within 24 hours.`;
       log(`quote ${saved.id} saved (${saved.where}${billUrl ? ", bill uploaded" : ""}).`);
+      notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`);
       quoteForm.reset();
       renderLoads();
       quoteShowBillErr(false);
@@ -1506,6 +1542,7 @@ async function boot() {
       if (videos.length) parts.push(videos.length + " video" + (videos.length > 1 ? "s" : ""));
       if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${parts.length ? " with " + parts.join(" and ") : ""}. See Track tab.`;
       log(`ticket ${saved.id} submitted (pending) (${saved.where}${parts.length ? ", " + parts.join(" + ") : ""}).`);
+      notifyPushServer("ticket", "🛠️ Bagong support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
       const vi = $("supportVideoInput"); if (vi) vi.value = "";

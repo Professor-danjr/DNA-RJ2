@@ -5,6 +5,7 @@ const defaults = {
   supabaseAnonKey: "sb_publishable_97UxEJeOXsW3vsB6GtmQhg_bFqt5U91",
   livekitUrl: "wss://dna-rj2-av8qd6pq.livekit.cloud",
   livekitTokenEndpoint: "/api/livekit-token",
+  vapidPublicKey: "BPYuLUP5EOigbA0JEYI_yplNQq_a4iW-FsXCTLapTmKhz9T1Y31oELIIXzu127mxmwA0UTQnSxqEbSQkKHcSSmc",
 };
 function fromQuery() {
   const q = new URLSearchParams(location.search);
