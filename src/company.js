@@ -38,5 +38,6 @@ export const company = {
     { img: "src/images/brands/svpvolt.jpg", alt: "SVP Volt" },
     { img: "src/images/brands/hopetrek.jpg", alt: "Hopetrek" },
     { img: "src/images/brands/xenterra.jpg", alt: "Xenterra" },
+    { img: "src/images/brands/dyness.png", alt: "Dyness" },
   ],
 };
