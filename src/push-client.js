@@ -27,20 +27,30 @@ export async function pushStatus() {
   } catch { return "unsupported"; }
 }
 
-export async function pushEnable() {
+export async function pushEnable(onStep) {
+  const step = (m) => { try { if (onStep) onStep(m); } catch {} };
   if (!pushSupported()) throw new Error("Hindi supported ng browser na ito ang push notifications.");
   if (!window.isSecureContext && location.hostname !== "localhost")
     throw new Error("Kailangan ng HTTPS (gagana ito sa Vercel site, hindi sa preview).");
+  step("Hinihingi ang permission…");
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Kailangang i-allow ang notifications sa browser/phone settings.");
+  step("Nire-register ang service worker…");
   const reg = await navigator.serviceWorker.register(SW_PATH);
-  try { await navigator.serviceWorker.ready; } catch {}
+  try {
+    await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, rej) => setTimeout(() => rej(new Error("service worker timeout")), 15000)),
+    ]);
+  } catch {}
   const cfg = loadConfig();
   if (!cfg.vapidPublicKey) throw new Error("Kulang ang VAPID public key sa config.");
+  step("Nagsu-subscribe…");
   const sub = await reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlB64ToU8(cfg.vapidPublicKey),
   });
+  step("Sine-save ang subscription…");
   const j = sub.toJSON();
   const r = await fetch(`${cfg.supabaseUrl}/rest/v1/push_subs`, {
     method: "POST",

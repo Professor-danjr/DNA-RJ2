@@ -1036,6 +1036,7 @@ async function boot() {
   }
   on("pushToggleBtn", async () => {
     const btn = $("pushToggleBtn"), st = $("pushStatusEl");
+    log("push: tap received");
     try {
       const { pushStatus, pushEnable, pushDisable } = await import("./push-client.js");
       const s = await pushStatus();
@@ -1045,7 +1046,7 @@ async function boot() {
         if (st) st.textContent = "Naka-off na ang push notifications sa device na ito.";
         log("push: unsubscribed this device.");
       } else {
-        await pushEnable();
+        await pushEnable((m) => { if (st) st.textContent = m; });
         log("push: subscribed this device.");
       }
     } catch (e) {
