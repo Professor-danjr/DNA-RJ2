@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v95";
+const APP_VERSION = "v96";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -859,6 +859,16 @@ async function uploadTicketVideos(files) {
     return urls.length ? urls : null;
   } catch { return null; }
 }
+// Diagnostic: is the uploaded photo actually downloadable by anyone
+// (the phone's notification fetcher included)? Fire-and-forget — logs verdict.
+async function checkPhotoPublic(url) {
+  try {
+    const r = await fetch(url, { method: "HEAD" });
+    log(`photo public check: HTTP ${r.status}${r.ok ? " (OK — makikita ng phone ang picture)" : " — HINDI public ang photo! I-run ang photo-bucket-public.sql sa Supabase."}.`);
+  } catch (e) {
+    log("photo public check: blocked (" + (e?.message || e) + ") — baka offline; subukang buksan ang photo URL sa browser.");
+  }
+}
 async function uploadPhotosToSupabase(photos) {
   if (!photos.length || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
   try {
@@ -866,12 +876,14 @@ async function uploadPhotosToSupabase(photos) {
     const sb = await getSupabase(cfg);
     const urls = [];
     for (const d of photos) {
-      const blob = await (await fetch(d)).blob();
-      const path = `t${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-      const { error } = await sb.storage.from("ticket-photos").upload(path, blob, { contentType: "image/jpeg" });
-      if (error) return null;
-      const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
-      if (data?.publicUrl) urls.push(data.publicUrl);
+      try {
+        const blob = await (await fetch(d)).blob();
+        const path = `t${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const { error } = await sb.storage.from("ticket-photos").upload(path, blob, { contentType: "image/jpeg" });
+        if (error) { log("photo upload skipped: " + (error.message || error)); continue; }
+        const { data } = sb.storage.from("ticket-photos").getPublicUrl(path);
+        if (data?.publicUrl) urls.push(data.publicUrl);
+      } catch (e) { log("photo upload skipped: " + (e?.message || e)); continue; }
     }
     return urls.length ? urls : null;
   } catch { return null; }
@@ -1420,6 +1432,7 @@ async function boot() {
       // (PDFs can't render as notification pictures).
       const billImg = (/^image\//i.test(billFile?.type || "") && /^https?:\/\//i.test(billUrl || "")) ? billUrl : "";
       log(`push quote img: ${billImg ? "yes" : "no"}.`);
+      if (billImg) checkPhotoPublic(billImg);
       notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`, billImg);
       quoteForm.reset();
       renderLoads();
@@ -1580,6 +1593,7 @@ async function boot() {
       // URL would blow the ~4KB push payload limit.
       const pushImg = (photos.find((u) => /^https?:\/\//i.test(u || "")) || "");
       log(`push ticket img: ${pushImg ? "yes" : "no (photo not uploaded remotely)"}.`);
+      if (pushImg) checkPhotoPublic(pushImg);
       notifyPushServer("ticket", "⚠️ Support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`, pushImg);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
