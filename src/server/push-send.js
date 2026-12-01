@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       tag: `${type || "update"}-${Date.now()}`,
       url: "/",
     });
-    const subject = VAPID_SUBJECT || "mailto:dna.rj2.integration@gmail.com";
+    const subject = VAPID_SUBJECT || "mailto:dna.rj2.integrations@gmail.com";
     let sent = 0;
     const dead = [];
     await Promise.all(subs.map(async (s) => {

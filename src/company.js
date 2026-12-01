@@ -4,7 +4,7 @@ export const company = {
   tagline: "Customized solar solutions for residential and commercial properties.",
   phone: "+63 976 410 4118",
   mobile: "",
-  email: "dna.rj2.integration@gmail.com",
+  email: "dna.rj2.integrations@gmail.com",
   address: "Blk 19 Lot 03 Joshua St. Exodus Ville, San Vicente, Angono, Rizal",
   hours: "Mon–Sun, 8:00 AM – 6:00 PM",
   stats: [
