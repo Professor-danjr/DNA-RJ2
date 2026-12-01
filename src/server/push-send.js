@@ -1,9 +1,62 @@
 // Vercel serverless push fan-out — source copy. In the export zip this ships as api/push-send.js.
 // Called by the app (fire-and-forget) right after a quote/ticket is filed.
+// ZERO dependencies: pure Node crypto (RFC8291 aes128gcm + VAPID ES256).
 // Env vars (Vercel dashboard, never in the browser):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@email.com),
 //   SUPABASE_URL, SUPABASE_SERVICE_KEY (service_role, NOT the anon key)
-import webpush from "web-push";
+import crypto from "node:crypto";
+
+const b64u = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Buffer.from(String(s).replace(/-/g, "+").replace(/_/g, "/"), "base64");
+
+// HKDF-Expand only (PRK already extracted), RFC5869 §2.3.
+function hkdfExpand(prk, info, len) {
+  const parts = [];
+  let t = Buffer.alloc(0);
+  for (let i = 1; Buffer.concat(parts).length < len; i++) {
+    t = crypto.createHmac("sha256", prk).update(Buffer.concat([t, info, Buffer.from([i])])).digest();
+    parts.push(t);
+  }
+  return Buffer.concat(parts).slice(0, len);
+}
+
+// RFC8291 §3.4 aes128gcm single-record encryption. Returns the full request body.
+function encryptPush(serverPubB64u, authB64u, data) {
+  const uaPub = unb64u(serverPubB64u);
+  const auth = unb64u(authB64u);
+  const ecdh = crypto.createECDH("prime256v1");
+  ecdh.generateKeys();
+  const asPub = ecdh.getPublicKey();
+  const shared = ecdh.computeSecret(uaPub);
+  const prk = crypto.createHmac("sha256", auth).update(shared).digest(); // Extract(auth, shared)
+  const ctx = Buffer.concat([Buffer.from("WebPush: info\0", "utf8"), uaPub, asPub]);
+  const cek = hkdfExpand(prk, Buffer.concat([Buffer.from("Content-Encoding: aes128gcm\0", "utf8"), ctx]), 16);
+  const nonce = hkdfExpand(prk, Buffer.concat([Buffer.from("Content-Encoding: nonce\0", "utf8"), ctx]), 12);
+  const cipher = crypto.createCipheriv("aes-128-gcm", cek, nonce);
+  const padded = Buffer.concat([Buffer.from(data, "utf8"), Buffer.from([0x02])]);
+  const ct = Buffer.concat([cipher.update(padded), cipher.final(), cipher.getAuthTag()]);
+  const salt = crypto.randomBytes(16);
+  const header = Buffer.concat([salt, Buffer.from([0x00, 0x00, 0x10, 0x00]), Buffer.from([0x41]), asPub]);
+  return Buffer.concat([header, ct]);
+}
+
+function vapidAuthHeader(endpoint, subject, pubB64u, privB64u) {
+  const aud = new URL(endpoint).origin;
+  const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+  const h = b64u(JSON.stringify({ typ: "JWT", alg: "ES256" }));
+  const p = b64u(JSON.stringify({ aud, exp, sub: subject }));
+  const signingInput = `${h}.${p}`;
+  const e = crypto.createECDH("prime256v1");
+  e.setPrivateKey(unb64u(privB64u));
+  const pub = e.getPublicKey();
+  const jwk = {
+    kty: "EC", crv: "P-256",
+    x: b64u(pub.slice(1, 33)), y: b64u(pub.slice(33, 65)), d: privB64u,
+  };
+  const key = crypto.createPrivateKey({ key: jwk, format: "jwk" });
+  const sig = crypto.sign("sha256", Buffer.from(signingInput), { key, dsaEncoding: "ieee-p1363" });
+  return `vapid t=${signingInput}.${b64u(sig)}, k=${pubB64u}`;
+}
 
 export default async function handler(req, res) {
   try {
@@ -24,23 +77,28 @@ export default async function handler(req, res) {
       tag: `${type || "update"}-${Date.now()}`,
       url: "/",
     });
-    const vapidDetails = {
-      subject: VAPID_SUBJECT || "mailto:dna.rj2.integration@gmail.com",
-      publicKey: VAPID_PUBLIC_KEY,
-      privateKey: VAPID_PRIVATE_KEY,
-    };
+    const subject = VAPID_SUBJECT || "mailto:dna.rj2.integration@gmail.com";
     let sent = 0;
     const dead = [];
     await Promise.all(subs.map(async (s) => {
       try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          payload,
-          { vapidDetails, TTL: 120 }
-        );
-        sent++;
+        const enc = encryptPush(s.p256dh, s.auth, payload);
+        const pr = await fetch(s.endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Encoding": "aes128gcm",
+            "Content-Type": "application/octet-stream",
+            TTL: "120",
+            Authorization: vapidAuthHeader(s.endpoint, subject, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY),
+          },
+          body: enc,
+        });
+        if (pr.status === 404 || pr.status === 410) dead.push(s.endpoint);
+        else if (!pr.ok) throw new Error("push endpoint " + pr.status);
+        else sent++;
       } catch (e2) {
-        if (e2?.statusCode === 404 || e2?.statusCode === 410) dead.push(s.endpoint); // expired subscription
+        const m = String(e2?.message || "");
+        if (/404|410/.test(m)) dead.push(s.endpoint);
       }
     }));
     for (const ep of dead) {
