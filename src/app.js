@@ -1570,7 +1570,7 @@ async function boot() {
       if (videos.length) parts.push(videos.length + " video" + (videos.length > 1 ? "s" : ""));
       if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${parts.length ? " with " + parts.join(" and ") : ""}. See Track tab.`;
       log(`ticket ${saved.id} submitted (pending) (${saved.where}${parts.length ? ", " + parts.join(" + ") : ""}).`);
-      notifyPushServer("ticket", "🛠️ Bagong support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`);
+      notifyPushServer("ticket", "⚠️ Support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
       const vi = $("supportVideoInput"); if (vi) vi.value = "";

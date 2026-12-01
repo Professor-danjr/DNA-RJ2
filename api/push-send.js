@@ -82,7 +82,7 @@ export default async function handler(req, res) {
     // If this arrives but data pushes don't, the payload crypto is the culprit.
     const isPing = type === "ping";
     const payload = JSON.stringify({
-      title: title || (type === "ticket" ? "🛠️ Bagong support ticket" : "📋 Bagong quote request"),
+      title: title || (type === "ticket" ? "⚠️ Support ticket" : "📋 Bagong quote request"),
       body: body || "",
       tag: `${type || "update"}-${Date.now()}`,
       url: "/",
