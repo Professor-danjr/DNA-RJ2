@@ -90,7 +90,7 @@ export default async function handler(req, res) {
           headers: {
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
-            TTL: "120",
+            TTL: "86400",
             Urgency: "high",
             Authorization: vapidAuthHeader(s.endpoint, subject, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY),
           },
