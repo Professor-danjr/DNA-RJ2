@@ -1,4 +1,9 @@
 {
+  "name": "dna-rj2-solar",
   "private": true,
-  "type": "module"
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "livekit-server-sdk": "^2.9.0"
+  }
 }

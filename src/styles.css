@@ -257,6 +257,9 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .slider { overflow: hidden; border-radius: 12px; }
 .slides { display: flex; align-items: flex-start; transition: transform 0.3s ease, height 0.3s ease; }
 .slides .projimg { flex: 0 0 100%; border-radius: 0; }
+/* DTI slider: equal frames, crop from bottom (top-anchored) so both slides match. */
+#dtiSlidesEl { align-items: stretch; }
+#dtiSlidesEl .projimg { aspect-ratio: 1653 / 2338; object-fit: cover; object-position: top center; height: 100%; }
 .slides .vslide { flex: 0 0 100%; min-width: 0; }
 .slides .vslide .vidwrap { margin-top: 0; }
 .slides .vslide .projvid { display: block; }
@@ -302,6 +305,13 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 }
 .tab { position: relative; border: none; background: none; color: var(--sub); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.65rem; font-weight: 500; padding: 6px 0 4px; border-radius: 0; }
 .tab[aria-selected="true"] { color: var(--accent); font-weight: 700; }
+/* Floating quick-contact: always visible on every tab, above the tab bar. */
+.fabdock { position: fixed; z-index: 11; right: max(14px, calc(50% - 201px)); bottom: calc(92px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.fab { width: 52px; height: 52px; border-radius: 50%; display: block; background: #15181e; border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.fab img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.fab.plain { background: none; border: none; overflow: visible; }
+.fab.plain img { border-radius: 0; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.55)); }
+.fab:active { transform: scale(0.92); }
 .tab[aria-selected="true"]::before { content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 24px; border-top: 3px solid var(--accent); border-radius: 3px; }
 @media (min-width: 900px) {
   body { padding: 24px 0; }

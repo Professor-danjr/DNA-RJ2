@@ -1,5 +1,7 @@
 ﻿# Stack starter — Perchance + GitHub + Vercel + Supabase + LiveKit + WebAuthn
 
+Technology stack: Perchance Editor (develop), GitHub (manage), Vercel (host), Supabase (database), LiveKit Cloud (video calls), MGit (push from Android), WebAuthn (passkeys).
+
 Durable app code lives here in `src/` so the Perchance preview and the Vercel deploy share the same files.
 
 ## Layout

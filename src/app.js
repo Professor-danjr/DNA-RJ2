@@ -20,7 +20,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v92";
+const APP_VERSION = "v94";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -556,8 +556,11 @@ async function boot() {
     return go;
   };
   initSlider($("projectSliderEl"), $("projectSlidesEl"), $("projectDotsEl"), "Photo", { autoMs: 3000 });
+  initSlider($("dtiSliderEl"), $("dtiSlidesEl"), $("dtiDotsEl"), "DTI", { autoMs: 3000 });
   initSlider($("projectRizalSliderEl"), $("projectRizalSlidesEl"), $("projectRizalDotsEl"), "Photo", { autoMs: 3000 });
   initSlider($("projectVideoSliderEl"), $("projectVideoSlidesEl"), $("projectVideoDotsEl"), "Video", { advanceOnEnded: true });
+  initSlider($("projectNewSliderEl"), $("projectNewSlidesEl"), $("projectNewDotsEl"), "Photo", { autoMs: 3000 });
+  initSlider($("projectNewVideoSliderEl"), $("projectNewVideoSlidesEl"), $("projectNewVideoDotsEl"), "Video", { advanceOnEnded: true });
   log("ready. Company profile loaded.");
   refreshTrack();
 
