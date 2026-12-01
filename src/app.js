@@ -229,6 +229,9 @@ function updateDevBadge() {
   el.dataset.t = String(t.length);
   el.hidden = !(isDevMode && c > 0); // stays until everything is viewed
 }
+// NEW marker on unviewed actionable process cards (dev sees at a glance
+// which quotes/tickets still need reading; removed the moment it's expanded).
+const devNewPill = (r) => (isDevMode && isActionable(r) && !devSeen.has(r.id) ? `<span class="badge blue newpill">NEW</span>` : "");
 // Warranties: expiry = start + years/months/weeks/days (calendar-aware for
 // years/months), so the remaining time counts down by itself from date today.
 const warrantyExpiry = (from, d) => {
@@ -523,14 +526,14 @@ async function refreshProcess() {
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
     if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => {
       const key = "dq-" + r.id;
-      const top = `<b>${esc(r.id)}</b> ${statusPill(r.status)}`;
+      const top = `<b>${esc(r.id)}</b> ${devNewPill(r)} ${statusPill(r.status)}`;
       const sum = `${esc(quoteSummary(r))}<br><span>${esc(r.contact || "")}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}`;
       const acts = `<div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div>`;
       return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, quoteDetailsHTML(r))}${acts}</div>`;
     }).join("") : "No quotes.";
     if (te) te.innerHTML = t.data.length ? t.data.map((r) => {
       const key = "dt-" + r.id;
-      const top = `<b>${esc(r.id)}</b> ${statusPill(r.status)}`;
+      const top = `<b>${esc(r.id)}</b> ${devNewPill(r)} ${statusPill(r.status)}`;
       const sum = `${esc((r.issue || "").slice(0, 90))}${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}`;
       const acts = `<div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div>`;
       return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, ticketDetailsHTML(r))}${acts}</div>`;
@@ -1639,6 +1642,7 @@ async function boot() {
         // Developer viewed this quote/ticket: drop it from the badge count.
         if (wasHidden && (key.startsWith("dq-") || key.startsWith("dt-"))) {
           markDevSeen(key.slice(3));
+          try { ex.querySelector(".newpill")?.remove(); } catch {}
           updateDevBadge();
         }
       }
