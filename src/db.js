@@ -244,6 +244,10 @@ create table if not exists warranties (
   expires_at timestamptz
 );
 alter table warranties enable row level security;
+drop policy if exists "open insert warranties" on warranties;
+drop policy if exists "open read warranties" on warranties;
+drop policy if exists "open update warranties" on warranties;
+drop policy if exists "open delete warranties" on warranties;
 create policy "open insert warranties" on warranties for insert with check (true);
 create policy "open read warranties" on warranties for select using (true);
 create policy "open update warranties" on warranties for update using (true) with check (true);
