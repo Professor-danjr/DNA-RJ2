@@ -66,8 +66,8 @@ function vapidAuthHeader(endpoint, subject, pubB64u, privB64u) {
 export default async function handler(req, res) {
   try {
     if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-    const { type, title, body } = req.body || {};
-    console.log(`[push-send] ${type || "?"}: ${title || ""}`);
+    const { type, title, body, image } = req.body || {};
+    console.log(`[push-send] ${type || "?"}: ${title || ""}${image ? " +img" : ""}`);
     const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !SUPABASE_URL || !SUPABASE_SERVICE_KEY)
       return res.status(500).json({ error: "push env vars missing (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY)" });
@@ -84,6 +84,7 @@ export default async function handler(req, res) {
     const payload = JSON.stringify({
       title: title || (type === "ticket" ? "⚠️ Support ticket" : "📋 Bagong quote request"),
       body: body || "",
+      image: image || "",
       tag: `${type || "update"}-${Date.now()}`,
       url: "/",
     });

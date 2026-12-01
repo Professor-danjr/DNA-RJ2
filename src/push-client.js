@@ -123,12 +123,14 @@ export async function pushServerTest() {
 }
 // Fire-and-forget: after a quote/ticket is filed, tell /api/push-send to fan
 // out a phone-bar notification to subscribed devices. Never throws.
-export function notifyPushServer(type, title, body) {
+// `image` = optional https URL (e.g. client's uploaded photo) shown big
+// in the notification; ignored when empty/non-remote.
+export function notifyPushServer(type, title, body, image) {
   try {
     fetch("/api/push-send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, title, body }),
+      body: JSON.stringify({ type, title, body, image: image || "" }),
       keepalive: true,
     }).catch(() => {});
   } catch {}

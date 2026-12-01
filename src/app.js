@@ -1416,7 +1416,10 @@ async function boot() {
       uplSet(100, "Submitted!");
       if ($("quoteNoteEl")) $("quoteNoteEl").textContent = `Request ${saved.id} received${billUrl ? " with bill file" : ""}. We will reply within 24 hours.`;
       log(`quote ${saved.id} saved (${saved.where}${billUrl ? ", bill uploaded" : ""}).`);
-      notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`);
+      // Bill file rides along in the push only when it's an actual image
+      // (PDFs can't render as notification pictures).
+      const billImg = (/^image\//i.test(billFile?.type || "") && /^https?:\/\//i.test(billUrl || "")) ? billUrl : "";
+      notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`, billImg);
       quoteForm.reset();
       renderLoads();
       quoteShowBillErr(false);
@@ -1570,7 +1573,12 @@ async function boot() {
       if (videos.length) parts.push(videos.length + " video" + (videos.length > 1 ? "s" : ""));
       if ($("supportNoteEl")) $("supportNoteEl").textContent = `Ticket ${saved.id} submitted (pending)${parts.length ? " with " + parts.join(" and ") : ""}. See Track tab.`;
       log(`ticket ${saved.id} submitted (pending) (${saved.where}${parts.length ? ", " + parts.join(" + ") : ""}).`);
-      notifyPushServer("ticket", "⚠️ Support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`);
+      // First remotely-hosted photo (Supabase public URL) rides along in the
+      // push so the notification shows the client's picture. Local-only
+      // blob:/data: previews are skipped — SW can't fetch those and a data
+      // URL would blow the ~4KB push payload limit.
+      const pushImg = (photos.find((u) => /^https?:\/\//i.test(u || "")) || "");
+      notifyPushServer("ticket", "⚠️ Support ticket", `${row.name} · ${row.contact} — ${(row.issue || "").slice(0, 80)}`, pushImg);
       const pi = $("supportPhotoInput"); if (pi) pi.value = "";
       const pv = $("supportPhotoPreviewEl"); if (pv) pv.innerHTML = "";
       const vi = $("supportVideoInput"); if (vi) vi.value = "";
