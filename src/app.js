@@ -447,7 +447,28 @@ function seenAgoText(seen, now) {
   return `active ${Math.floor(s / 86400)}d ago`;
 }
 const presenceLabel = (seen, now) => (isOnlineSeen(seen) ? "online" : seenAgoText(seen, now));
-const presenceHTML = (seen) => `<span class="presence${isOnlineSeen(seen) ? " on" : ""}" data-seen="${esc(seen || "")}"><i></i><b>${esc(presenceLabel(seen))}</b></span>`;
+const presenceHTML = (seen, email) => `<span class="presence${isOnlineSeen(seen) ? " on" : ""}" data-em="${esc(email || "")}" data-seen="${esc(seen || "")}"><i></i><b>${esc(presenceLabel(seen))}</b></span>`;
+// Presence-only patch: refresh ONLINE dots + menu counts from a fresh fetch
+// WITHOUT rebuilding any row — the developer's scroll, taps, and open rows
+// are never disturbed by background ticks.
+function patchLedgerPresence(data) {
+  const seenByEmail = {};
+  for (const r of data || []) seenByEmail[String(r.email || "").toLowerCase()] = r.last_seen || "";
+  let nCert = 0, onCert = 0, nUncert = 0, onUncert = 0;
+  document.querySelectorAll("#ledgerCertifiedEl .presence[data-em], #ledgerUncertifiedEl .presence[data-em]").forEach((s) => {
+    const v = seenByEmail[String(s.dataset.em || "").toLowerCase()];
+    if (v !== undefined) s.dataset.seen = v;
+    const on = isOnlineSeen(s.dataset.seen);
+    s.classList.toggle("on", on);
+    const b = s.querySelector("b");
+    if (b) b.textContent = on ? "online" : seenAgoText(s.dataset.seen);
+    if (s.closest("#ledgerCertifiedEl")) { nCert++; if (on) onCert++; }
+    else { nUncert++; if (on) onUncert++; }
+  });
+  const cd = $("devCertifiedDesc"), ud = $("devUncertifiedDesc");
+  if (cd && nCert) cd.textContent = `${nCert} certified · ${onCert} online — tap to view`;
+  if (ud && nUncert) ud.textContent = `${nUncert} waiting · ${onUncert} online — tap to view`;
+}
 function tickPresenceDots() {
   const now = Date.now();
   document.querySelectorAll(".presence[data-seen]").forEach((s) => {
@@ -543,7 +564,8 @@ async function refreshMyWarranties() {
       if (desc) desc.textContent = "Log in to see your warranties";
       return;
     }
-    el.textContent = "Loading…";
+    const firstPaint = !el.dataset.done;
+    if (firstPaint) el.textContent = "Loading…";
     let rows = [];
     try {
       const { getSupabase } = await import("./supabase-client.js");
@@ -551,10 +573,17 @@ async function refreshMyWarranties() {
       const { data, error } = await sb.from("warranties").select("*").ilike("client_email", myEmail).order("expires_at", { ascending: true }).limit(100);
       if (error) throw error;
       rows = data || [];
+      refreshMyWarranties._warned = false;
     } catch (e) {
       rows = localWarranties.read().filter((w) => String(w.client_email || "").toLowerCase() === String(myEmail).toLowerCase());
-      log("warranties: " + (e.message || e));
+      if (!refreshMyWarranties._warned) { refreshMyWarranties._warned = true; log("warranties: " + (e.message || e)); }
     }
+    // Re-render only when the list really changed — background ticks never
+    // blank or rebuild the client's existing view.
+    const sig = JSON.stringify([myEmail, rows]);
+    if (sig === refreshMyWarranties._sig) return;
+    refreshMyWarranties._sig = sig;
+    el.dataset.done = "1";
     if (desc) desc.textContent = rows.length ? `${rows.length} product${rows.length > 1 ? "s" : ""} under warranty — tap to view` : "No warranties yet — tap to view";
     el.innerHTML = rows.length ? rows.map((w) => {
       const L = warrantyLeft(w.expires_at);
@@ -586,10 +615,14 @@ async function refreshLedgerSections(force) {
     // Auto ticks (every second) reuse fresh data; only refetch every 15s
     // unless forced (manual Refresh, or a save/delete just changed data).
     if (!force && Date.now() - (refreshLedgerSections._last || 0) < 15000 && (ce.dataset.done || ue.dataset.done)) return;
+    // First paint only shows Loading… — background ticks must NEVER blank
+    // the developer's existing view (that reset scroll and killed taps).
+    if (!ce.dataset.done && !ue.dataset.done) {
+      if (ce) ce.textContent = "Loading…";
+      if (ue) ue.textContent = "Loading…";
+    }
     const { getSupabase } = await import("./supabase-client.js");
     const sb = await getSupabase(cfg);
-    if (ce) ce.textContent = "Loading…";
-    if (ue) ue.textContent = "Loading…";
     const { data, error } = await sb.from("clients").select("*").order("created_at", { ascending: false }).limit(200);
     if (error) throw error;
     let warr = [];
@@ -598,6 +631,15 @@ async function refreshLedgerSections(force) {
       if (w.error) throw w.error;
       warr = w.data || [];
     } catch (we) { log("ledger warranties: " + (we.message || we) + " — run the setup SQL to enable warranties."); }
+    // Stable signature (volatile last_seen excluded): a full re-render happens
+    // ONLY when membership, certification, or warranties really changed.
+    const sig = JSON.stringify([
+      data.map((r) => [r.email, r.is_certified, r.certified_at, r.created_at]),
+      warr.map((w) => [w.serial, w.client_email, w.product, w.years, w.months, w.weeks, w.days, w.start_at, w.expires_at]),
+    ]);
+    patchLedgerPresence(data); // live dots + counts first, rows untouched
+    if (sig === refreshLedgerSections._sig) { refreshLedgerSections._last = Date.now(); return; }
+    refreshLedgerSections._sig = sig;
     const byEmail = {};
     for (const w of warr) {
       const k = String(w.client_email || "").toLowerCase();
@@ -609,7 +651,7 @@ async function refreshLedgerSections(force) {
       const acts = r.is_certified
         ? `<div class="row"><button type="button" data-email="${em}" data-act="ledger-cert">Certify</button><button type="button" data-email="${em}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${em}" data-act="ledger-del">Delete</button></div>`
         : `<div class="row"><button type="button" data-email="${em}" data-act="ledger-cert">Certify</button><button type="button" data-email="${em}" data-act="ledger-del">Delete</button></div>`;
-      return `<div class="t"><b>${em}</b>${presenceHTML(r.last_seen)}<span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span>${ws}${acts}</div>`;
+      return `<div class="t"><b>${em}</b>${presenceHTML(r.last_seen, r.email)}<span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span>${ws}${acts}</div>`;
     };
     const cert = data.filter((r) => r.is_certified), uncert = data.filter((r) => !r.is_certified);
     const onCount = (arr) => arr.filter((r) => isOnlineSeen(r.last_seen)).length;
@@ -1468,7 +1510,7 @@ async function boot() {
     if ($("ledgerCertifiedGroupEl")) $("ledgerCertifiedGroupEl").hidden = name !== "certified";
     if ($("ledgerUncertifiedGroupEl")) $("ledgerUncertifiedGroupEl").hidden = name !== "uncertified";
     if (name === "process-quotes" || name === "process-tickets") refreshProcess();
-    if (name === "certified" || name === "uncertified") refreshLedgerSections();
+    if (name === "certified" || name === "uncertified") refreshLedgerSections(true); // forced but sig-gated: fresh data, zero flicker
   }
   // Private video call for one quote/ticket. Same room id on both sides
   // (dna-<record id>); whoever arrives first waits in the call lobby.
