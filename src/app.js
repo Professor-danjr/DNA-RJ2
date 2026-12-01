@@ -42,6 +42,7 @@ function applyAdmin() {
   const bg = document.getElementById("backendGroupEl"); if (bg) bg.hidden = !show;
   const lg = document.getElementById("adminLogGroupEl"); if (lg) lg.hidden = !show;
   const cc = document.getElementById("trackClearBtn"); if (cc) cc.hidden = !show;
+  const ts = document.getElementById("techStackGroupEl"); if (ts) ts.hidden = !show;
 }
 
 function paint() {
