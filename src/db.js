@@ -11,47 +11,160 @@ function writeLS(key, rows) {
 
 export async function saveQuote(cfg, row) {
   const rec = { id: "Q-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "pending", ...row };
+  if (rec.owner_email) rec.owner_email = String(rec.owner_email).trim().toLowerCase() || null;
+  // Device ownership index: remember every id filed on THIS device, even when
+  // the Supabase insert succeeds — otherwise a reload would lose the link and
+  // a logged-out filer could never see their own Supabase-only row again.
+  const rememberDevice = (r) => {
+    try {
+      const cur = readLS(Q_KEY);
+      if (!cur.some((x) => x && x.id === r.id)) { cur.unshift(r); writeLS(Q_KEY, cur.slice(0, 50)); }
+    } catch {}
+  };
   // Try Supabase first
   try {
     if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
       const { getSupabase } = await import("./supabase-client.js");
       const sb = await getSupabase(cfg);
       const { error } = await sb.from("quotes").insert(rec);
-      if (!error) return { ...rec, where: "supabase" };
+      if (!error) { rememberDevice(rec); return { ...rec, where: "supabase" }; }
     }
   } catch {}
-  const cur = readLS(Q_KEY); cur.unshift(rec); writeLS(Q_KEY, cur);
+  rememberDevice(rec);
   return { ...rec, where: "device" };
 }
 
 export async function saveTicket(cfg, row) {
   const rec = { id: "S-" + Date.now().toString(36).toUpperCase(), created_at: new Date().toISOString(), status: "pending", ...row };
+  if (rec.owner_email) rec.owner_email = String(rec.owner_email).trim().toLowerCase() || null;
+  const rememberDevice = (r) => {
+    try {
+      const cur = readLS(T_KEY);
+      if (!cur.some((x) => x && x.id === r.id)) { cur.unshift(r); writeLS(T_KEY, cur.slice(0, 50)); }
+    } catch {}
+  };
   try {
     if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
       const { getSupabase } = await import("./supabase-client.js");
       const sb = await getSupabase(cfg);
       const { error } = await sb.from("tickets").insert(rec);
-      if (!error) return { ...rec, where: "supabase" };
+      if (!error) { rememberDevice(rec); return { ...rec, where: "supabase" }; }
     }
   } catch {}
-  const cur = readLS(T_KEY); cur.unshift(rec); writeLS(T_KEY, cur);
+  rememberDevice(rec);
   return { ...rec, where: "device" };
 }
 
-export async function listMine(cfg) {
-  let quotes = readLS(Q_KEY);
-  let tickets = readLS(T_KEY);
+// Guest-to-account adoption: a quote filed WITHOUT an account (no owner_email)
+// belongs to this device. The moment the filer registers/logs in, stamp those
+// device rows with the new account email — locally always, plus best-effort in
+// Supabase — so the quote follows the account to any device and never vanishes.
+export async function adoptDeviceRows(cfg, emailArg) {
+  const em = String(typeof emailArg === "object" ? emailArg?.email : emailArg || "").trim().toLowerCase() || null;
+  if (!em) return 0;
+  let adopted = 0;
+  const adoptLocal = (key) => {
+    const cur = readLS(key);
+    let touched = false;
+    for (const r of cur) {
+      if (r && r.id && !String(r.owner_email || "").trim()) { r.owner_email = em; touched = true; adopted++; }
+    }
+    if (touched) writeLS(key, cur);
+    return cur.filter((r) => r && r.id && String(r.owner_email || "").trim().toLowerCase() === em).map((r) => ({ id: r.id }));
+  };
+  const qAdopted = adoptLocal(Q_KEY);
+  const tAdopted = adoptLocal(T_KEY);
+  if (!adopted) return 0;
   try {
     if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
       const { getSupabase } = await import("./supabase-client.js");
       const sb = await getSupabase(cfg);
-      const q = await sb.from("quotes").select("*").order("created_at", { ascending: false }).limit(20);
-      if (!q.error && q.data?.length) quotes = q.data;
-      const t = await sb.from("tickets").select("*").order("created_at", { ascending: false }).limit(20);
-      if (!t.error && t.data?.length) tickets = t.data;
+      const jobs = [];
+      for (const r of qAdopted) jobs.push(sb.from("quotes").update({ owner_email: em }).eq("id", r.id).then(() => {}).catch(() => {}));
+      for (const r of tAdopted) jobs.push(sb.from("tickets").update({ owner_email: em }).eq("id", r.id).then(() => {}).catch(() => {}));
+      await Promise.all(jobs);
     }
   } catch {}
-  return { quotes, tickets };
+  return adopted;
+}
+
+export async function listMine(cfg, emailArg) {
+  // Client privacy: a client only ever sees their OWN rows —
+  //   (a) ids filed on this device (localStorage index, works logged-out), or
+  //   (b) Supabase rows stamped with their signed-in email (any device).
+  // Other users' rows are never returned here, so the Track UI cannot render them.
+  const em = String(typeof emailArg === "object" ? emailArg?.email : emailArg || "").trim().toLowerCase() || null;
+  const localQuotes = readLS(Q_KEY);
+  const localTickets = readLS(T_KEY);
+  const qIds = localQuotes.map((r) => r && r.id).filter(Boolean);
+  const tIds = localTickets.map((r) => r && r.id).filter(Boolean);
+  const byId = (rows) => {
+    const m = new Map();
+    for (const r of rows) if (r && r.id && !m.has(r.id)) m.set(r.id, r);
+    return m;
+  };
+  const owned = (r) => {
+    if (!r || !r.id) return false;
+    if (qIds.includes(r.id) || tIds.includes(r.id)) return true;
+    return !!(em && String(r.owner_email || "").trim().toLowerCase() === em);
+  };
+  const sortNew = (rows) => rows.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  try {
+    if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      if (!em) {
+        // Logged-out: only this device's rows. Refresh their status from
+        // Supabase by id (so "processing/done" still updates) without ever
+        // pulling other users' rows.
+        const qMap = byId(localQuotes), tMap = byId(localTickets);
+        if (qIds.length) {
+          try {
+            const q = await sb.from("quotes").select("*").in("id", qIds.slice(0, 50));
+            if (!q.error && q.data) for (const r of q.data) qMap.set(r.id, { ...qMap.get(r.id), ...r });
+          } catch {}
+        }
+        if (tIds.length) {
+          try {
+            const t = await sb.from("tickets").select("*").in("id", tIds.slice(0, 50));
+            if (!t.error && t.data) for (const r of t.data) tMap.set(r.id, { ...tMap.get(r.id), ...r });
+          } catch {}
+        }
+        return { quotes: sortNew([...qMap.values()]), tickets: sortNew([...tMap.values()]) };
+      }
+      // Logged-in: fetch ONLY my email's rows + my device ids. Other users'
+      // rows never leave the server in these queries.
+      const qMap = new Map(), tMap = new Map();
+      try {
+        const q = await sb.from("quotes").select("*").eq("owner_email", em).order("created_at", { ascending: false }).limit(50);
+        if (!q.error && q.data) for (const r of q.data) if (r && r.id) qMap.set(r.id, r);
+      } catch {}
+      // Device rows whose owner_email is missing/different (e.g. filed while
+      // logged-out, legacy rows): pull them by id so status stays fresh.
+      const missingQ = qIds.filter((id) => !qMap.has(id));
+      if (missingQ.length) {
+        try {
+          const q2 = await sb.from("quotes").select("*").in("id", missingQ.slice(0, 50));
+          if (!q2.error && q2.data) for (const r of q2.data) if (r && r.id && owned(r)) qMap.set(r.id, r);
+        } catch {}
+      }
+      for (const r of localQuotes) if (r && r.id && !qMap.has(r.id) && owned(r)) qMap.set(r.id, r);
+      try {
+        const t = await sb.from("tickets").select("*").eq("owner_email", em).order("created_at", { ascending: false }).limit(50);
+        if (!t.error && t.data) for (const r of t.data) if (r && r.id) tMap.set(r.id, r);
+      } catch {}
+      const missingT = tIds.filter((id) => !tMap.has(id));
+      if (missingT.length) {
+        try {
+          const t2 = await sb.from("tickets").select("*").in("id", missingT.slice(0, 50));
+          if (!t2.error && t2.data) for (const r of t2.data) if (r && r.id && owned(r)) tMap.set(r.id, r);
+        } catch {}
+      }
+      for (const r of localTickets) if (r && r.id && !tMap.has(r.id) && owned(r)) tMap.set(r.id, r);
+      return { quotes: sortNew([...qMap.values()].filter(owned)), tickets: sortNew([...tMap.values()].filter(owned)) };
+    }
+  } catch {}
+  return { quotes: sortNew(localQuotes.filter(owned)), tickets: sortNew(localTickets.filter(owned)) };
 }
 
 export function clearDevice() {

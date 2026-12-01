@@ -1,6 +1,5 @@
-// Vercel serverless function: mints LiveKit access tokens.
-// Env vars (Vercel dashboard > Settings > Environment Variables — never commit these):
-//   LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_URL (e.g. wss://your-room.livekit.cloud)
+// Vercel serverless token mint — source copy. In the export zip this ships as api/livekit-token.js.
+// Env vars (Vercel dashboard, never in the browser): LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_URL
 import { AccessToken } from "livekit-server-sdk";
 export default async function handler(req, res) {
   try {

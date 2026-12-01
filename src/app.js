@@ -3,7 +3,7 @@ import { testSupabase } from "./supabase-client.js";
 import { openCall } from "./call.js";
 import { registerPasskey, loginPasskey, listLocalCreds } from "./webauthn.js";
 import { company } from "./company.js";
-import { saveQuote, saveTicket, listMine, clearDevice, deviceRecords } from "./db.js";
+import { saveQuote, saveTicket, listMine, clearDevice, deviceRecords, adoptDeviceRows } from "./db.js";
 
 const $ = (id) => document.getElementById(id);
 const log = (...a) => {
@@ -192,6 +192,11 @@ const statusPill = (s) => {
 };
 const safePhoto = (u) => (typeof u === "string" && /^(https?:|data:image\/)/.test(u) ? u : "");
 const safeVideo = (u) => (typeof u === "string" && /^https?:/.test(u) ? u : "");
+// Tappable request cards: the header toggles the details below it (client
+// My requests + developer Process lists). Open keys survive re-renders.
+const openCards = new Set();
+const cardHead = (key, top, sum) => `<button type="button" class="reqhead" data-expand="${esc(key)}" aria-expanded="${openCards.has(key)}"><span class="reqtop">${top}<span class="chev">›</span></span><span class="reqsum">${sum}</span></button>`;
+const cardDet = (key, inner) => `<div class="tdet" id="det-${esc(key)}"${openCards.has(key) ? "" : " hidden"}>${inner}</div>`;
 
 function quoteSummary(q) {
   try {
@@ -261,21 +266,45 @@ function ticketDetailsHTML(r) {
 async function refreshTrack() {
   if (refreshTrack.busy) return; refreshTrack.busy = true;
   try {
-    const { quotes, tickets } = await listMine(cfg);
+    // Privacy: pass the signed-in email so listMine only returns this
+    // account's own rows (device ids + owner_email match). Other users'
+    // quotes/tickets never reach the client UI.
+    const { quotes, tickets } = await listMine(cfg, myEmail);
     lastMine = { quotes, tickets }; // snapshot for owned-record presence + invites
     // 1s freshness WITHOUT screen flicker: skip re-render when nothing changed.
     const sig = JSON.stringify([quotes, tickets]);
     if (sig === refreshTrack._sig) { heartbeatMyCalls(); return; }
     refreshTrack._sig = sig;
     const qe = $("trackQuotesEl"), te = $("trackTicketsEl");
-    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => `<div class="t"><b>${esc(q.id)}</b> — ${esc(q.service)} ${statusPill(q.status)}<br><span>${esc(quoteSummary(q))}</span>${q.status === "processing" ? `<div class="row"><button type="button" data-call="${esc(q.id)}" data-ckind="q">📞 Join video call</button></div>` : ""}</div>`).join("") : "No quotes yet.";
+    // Client My requests: tappable cards tulad ng developer (header toggles details).
+    // Pag may Supabase: invitation-driven ang pag-join — bottom sheet ang
+    // lalabas kapag nasa loob na ng video call si developer (auto-invite +
+    // manual Invite sa dev side), kaya walang static Join button. Pag walang
+    // Supabase (demo/offline): Join button pa rin, dahil walang invitation.
+    const inviteMode = !!(cfg?.supabaseUrl && cfg?.supabaseAnonKey);
+    const clientCall = (id, kind, status) => {
+      if (status !== "processing") return "";
+      if (!inviteMode) return `<div class="row"><button type="button" data-call="${esc(id)}" data-ckind="${kind}">📞 Join video call</button></div>`;
+      return `<div class="muted">📩 Wait for the technician's video call invitation.</div>`;
+    };
+    if (qe) qe.innerHTML = quotes.length ? quotes.slice(0, 10).map((q) => {
+      const key = "cq-" + q.id;
+      const top = `<b>${esc(q.id)}</b> — ${esc(q.service || "Quote")} ${statusPill(q.status)}`;
+      const sum = `${esc(quoteSummary(q))}<br><span>${esc(q.contact || "")}</span>`;
+      return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, quoteDetailsHTML(q))}${clientCall(q.id, "q", q.status)}</div>`;
+    }).join("") : "No quotes yet.";
     if (te) te.innerHTML = tickets.length ? tickets.slice(0, 10).map((t) => {
+      const key = "ct-" + t.id;
+      const top = `<b>${esc(t.id)}</b> ${statusPill(t.status)}`;
+      const sum = esc((t.issue || "").slice(0, 90));
       const ph = Array.isArray(t.photos) ? t.photos.map(safePhoto).filter(Boolean).slice(0, 3).map((u) => `<img src="${u}" loading="lazy" alt="" />`).join("") : "";
-      const vh = Array.isArray(t.videos) ? t.videos.map(safeVideo).filter(Boolean).slice(0, 2).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">🎬 Video ${i + 1}</a>`).join(" · ") : "";
-      const cj = ""; // client joins tickets via bottom-sheet invite only (no Join button here)
-      return `<div class="t"><b>${esc(t.id)}</b> ${statusPill(t.status)}<br><span>${esc((t.issue || "").slice(0, 90))}</span><br>${ph}${vh ? `<br>${vh}` : ""}${cj}</div>`;
+      return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, ticketDetailsHTML(t) + (ph ? `<div>${ph}</div>` : ""))}${clientCall(t.id, "t", t.status)}</div>`;
     }).join("") : "No tickets yet.";
     heartbeatMyCalls(); // mark my owned records seen-now (dev sees live online)
+    const qd = $("myQuotesDesc");
+    if (qd) qd.textContent = quotes.length ? `${quotes.length} quote request${quotes.length > 1 ? "s" : ""} — tap to view` : "No quote requests yet — tap to view";
+    const td = $("myTicketsDesc");
+    if (td) td.textContent = tickets.length ? `${tickets.length} support ticket${tickets.length > 1 ? "s" : ""} — tap to view` : "No support tickets yet — tap to view";
   } catch (e) { log("track: " + (e.message || e)); }
   finally { refreshTrack.busy = false; }
 }
@@ -323,8 +352,6 @@ async function refreshProcess() {
   try {
     const { getSupabase } = await import("./supabase-client.js");
     const sb = await getSupabase(cfg);
-    if (qe) qe.textContent = "Loading…";
-    if (te) te.textContent = "Loading…";
     const [q, t] = await Promise.all([
       sb.from("quotes").select("*").order("created_at", { ascending: false }).limit(50),
       sb.from("tickets").select("*").order("created_at", { ascending: false }).limit(50),
@@ -332,12 +359,25 @@ async function refreshProcess() {
     if (q.error) throw q.error;
     if (t.error) throw t.error;
     // 1s freshness WITHOUT screen flicker: skip re-render when nothing changed.
+    // (Check BEFORE touching the DOM — never blank the lists on a no-change tick.)
     const sig = JSON.stringify([q.data, t.data]);
-    if (sig === refreshProcess._sig && qe?.innerHTML && te?.innerHTML) return;
+    if (sig === refreshProcess._sig) return;
     refreshProcess._sig = sig;
     const btn = (id, act, label) => `<button type="button" data-pid="${esc(id)}" data-act="${act}">${label}</button>`;
-    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc(quoteSummary(r))}</span><br><span>${esc(r.contact || "")}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-view", "View details")}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${quoteDetailsHTML(r)}</div></div>`).join("") : "No quotes.";
-    if (te) te.innerHTML = t.data.length ? t.data.map((r) => `<div class="t"><b>${esc(r.id)}</b> ${statusPill(r.status)}<br><span>${esc((r.issue || "").slice(0, 90))}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}<div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-view", "View details")}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div><div class="tdet" id="det-${esc(r.id)}" hidden>${ticketDetailsHTML(r)}</div></div>`).join("") : "No tickets.";
+    if (qe) qe.innerHTML = q.data.length ? q.data.map((r) => {
+      const key = "dq-" + r.id;
+      const top = `<b>${esc(r.id)}</b> ${statusPill(r.status)}`;
+      const sum = `${esc(quoteSummary(r))}<br><span>${esc(r.contact || "")}</span>${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}`;
+      const acts = `<div class="row">${r.status === "processing" ? btn(r.id, "q-call", "📞 Call client") : ""}${btn(r.id, "q-processing", "Process")}${btn(r.id, "q-done", "Done")}${btn(r.id, "q-cancelled", "Cancel")}${btn(r.id, "q-del", "Delete")}</div>`;
+      return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, quoteDetailsHTML(r))}${acts}</div>`;
+    }).join("") : "No quotes.";
+    if (te) te.innerHTML = t.data.length ? t.data.map((r) => {
+      const key = "dt-" + r.id;
+      const top = `<b>${esc(r.id)}</b> ${statusPill(r.status)}`;
+      const sum = `${esc((r.issue || "").slice(0, 90))}${r.owner_email ? `<br><span>👤 ${esc(r.owner_email)}</span>` : ""}`;
+      const acts = `<div class="row">${r.status === "processing" ? btn(r.id, "t-call", "📞 Call client") : ""}${btn(r.id, "t-processing", "Process")}${btn(r.id, "t-resolved", "Resolve")}${btn(r.id, "t-cancelled", "Cancel")}${btn(r.id, "t-del", "Delete")}</div>`;
+      return `<div class="t">${cardHead(key, top, sum)}${cardDet(key, ticketDetailsHTML(r))}${acts}</div>`;
+    }).join("") : "No tickets.";
   } catch (e) {
     const msg = "Process: " + (e.message || e);
     if (qe) qe.textContent = msg;
@@ -873,16 +913,28 @@ async function boot() {
   });
 
   on("trackRefreshBtn", refreshTrack);
+  on("myQuotesRefreshBtn", refreshTrack);
+  on("myTicketsRefreshBtn", refreshTrack);
   on("trackClearBtn", () => { clearDevice(); log("device data cleared."); refreshTrack(); });
 
-  on("processRefreshBtn", refreshProcess);
+  on("processQuotesRefreshBtn", refreshProcess);
+  on("processTicketsRefreshBtn", refreshProcess);
   on("ledgerRefreshBtn", refreshLedger);
+  // Client Track menu: My quotes / My tickets open as separate sub-pages with Back,
+  // so long lists never mix.
+  function showClientView(name) {
+    showClientView.current = name;
+    if ($("myRequestsGroupEl")) $("myRequestsGroupEl").hidden = name !== "menu";
+    if ($("myQuotesGroupEl")) $("myQuotesGroupEl").hidden = name !== "quotes";
+    if ($("myTicketsGroupEl")) $("myTicketsGroupEl").hidden = name !== "tickets";
+  }
   // Developer Track menu: cards open Process / Ledger as sub-pages with Back.
   function showDevView(name) {
     if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = name !== "menu";
-    if ($("processGroupEl")) $("processGroupEl").hidden = name !== "process";
+    if ($("processQuotesGroupEl")) $("processQuotesGroupEl").hidden = name !== "process-quotes";
+    if ($("processTicketsGroupEl")) $("processTicketsGroupEl").hidden = name !== "process-tickets";
     if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = name !== "ledger";
-    if (name === "process") refreshProcess();
+    if (name === "process-quotes" || name === "process-tickets") refreshProcess();
     if (name === "ledger") refreshLedger();
   }
   // Private video call for one quote/ticket. Same room id on both sides
@@ -976,8 +1028,10 @@ async function boot() {
   function autoRefresh() {
     try {
       if (document.hidden) return;
-      if (!$("trackPageEl")?.hidden) refreshTrack();
-      else if (!$("processGroupEl")?.hidden) refreshProcess();
+      if (!$("trackPageEl")?.hidden) {
+        refreshTrack();
+        if (!$("processQuotesGroupEl")?.hidden || !$("processTicketsGroupEl")?.hidden) refreshProcess();
+      }
     } catch {}
   }
   setInterval(autoRefresh, 1000);
@@ -985,10 +1039,23 @@ async function boot() {
   document.addEventListener("visibilitychange", wakeUp);
   window.addEventListener("focus", wakeUp);
   $("trackPageEl")?.addEventListener("click", async (e) => {
+    const cv = e.target.closest?.("[data-clientview]");
+    if (cv) { showClientView(cv.dataset.clientview); return; }
     const dv = e.target.closest?.("[data-devview]");
     if (dv) { showDevView(dv.dataset.devview); return; }
     const cb = e.target.closest?.("[data-call]");
     if (cb) { openRecordCall(cb.dataset.ckind, cb.dataset.call, false); return; }
+    const ex = e.target.closest?.("[data-expand]");
+    if (ex) {
+      const key = ex.dataset.expand;
+      const d = document.getElementById("det-" + key);
+      if (d) {
+        d.hidden = !d.hidden;
+        ex.setAttribute("aria-expanded", String(!d.hidden));
+        if (d.hidden) openCards.delete(key); else openCards.add(key);
+      }
+      return;
+    }
     const b = e.target.closest?.("[data-act]");
     if (!b) return;
     const [kind, ...rest] = (b.dataset.act || "").split("-");
@@ -1059,19 +1126,43 @@ async function boot() {
       if ($("emailLoginBtn")) $("emailLoginBtn").hidden = !!user;
       if ($("googleLoginBtn")) $("googleLoginBtn").hidden = !!user;
       if ($("logoutBtn")) $("logoutBtn").hidden = !user;
-    myEmail = user?.email || null;
+      myEmail = user?.email || null;
+      // Guest quotes survive registration: stamp this device's ownerless rows
+      // with the new account email (local + best-effort Supabase), so the
+      // quote follows the account to any device and never vanishes.
+      if (myEmail) {
+        try {
+          adoptDeviceRows(cfg, myEmail).then((n) => {
+            if (n > 0) { try { refreshTrack._sig = null; } catch {} try { refreshTrack(); } catch {} }
+          }).catch(() => {});
+        } catch {}
+      }
+      // Account switched (login/logout/different user): drop the freshness
+      // signature so the next refreshTrack re-renders even if the new
+      // account happens to have the same list shape (e.g. both empty), and
+      // immediately re-sync so the old account's rows vanish at once.
+      if (refreshAuth._em !== (myEmail || "")) {
+        refreshAuth._em = myEmail || "";
+        try { refreshTrack._sig = null; } catch {}
+        try { refreshTrack(); } catch {}
+      }
       const dev = isDeveloper(user);
       if (dev && !adminUnlocked) { adminUnlocked = true; applyAdmin(); } // devs always see Backend keys + System log
       if ($("devMenuGroupEl")) $("devMenuGroupEl").hidden = !dev;
       if (!dev) {
-        if ($("processGroupEl")) $("processGroupEl").hidden = true;
+        if ($("processQuotesGroupEl")) $("processQuotesGroupEl").hidden = true;
+        if ($("processTicketsGroupEl")) $("processTicketsGroupEl").hidden = true;
         if ($("ledgerGroupEl")) $("ledgerGroupEl").hidden = true;
       } else if (showDevView.lastDev !== true) {
         showDevView("menu"); // fresh dev login -> start at cards menu
       }
       showDevView.lastDev = dev;
-      const mr = $("myRequestsGroupEl");
-      if (mr) mr.hidden = dev;
+      if (dev) {
+        ["myRequestsGroupEl", "myQuotesGroupEl", "myTicketsGroupEl"].forEach((id) => { const g = $(id); if (g) g.hidden = true; });
+      } else if (showClientView.lastDev === true) {
+        showClientView("menu"); // just left dev mode -> back to client menu
+      }
+      showClientView.lastDev = dev;
       if (user?.email) {
         try {
           const { getSupabase: gsu } = await import("./supabase-client.js");

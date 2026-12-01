@@ -107,6 +107,13 @@ button[aria-disabled="true"] { opacity: 0.6; }
 .menucard b { display: block; font-size: 0.95rem; margin-top: 8px; }
 .menucard .desc { color: var(--sub); font-size: 0.8rem; line-height: 1.55; font-weight: 400; }
 .menucard .svcplus { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 1.5rem; font-weight: 400; }
+/* Tappable request cards: client (My requests) + developer (Process) quote/ticket lists. */
+.reqhead { display: block; width: 100%; margin: 0; padding: 0; background: none; border: none; border-radius: 0; color: inherit; font-weight: 400; text-align: left; cursor: pointer; }
+.reqhead .reqtop { display: flex; align-items: center; gap: 6px; }
+.reqhead .reqtop b { font-size: 0.95rem; }
+.reqhead .chev { margin-left: auto; flex: 0 0 auto; color: var(--sub); font-size: 1.3rem; line-height: 1; transition: transform 0.18s ease; }
+.reqhead[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent); }
+.reqhead .reqsum { display: block; margin-top: 2px; color: var(--sub); font-size: 0.85rem; }
 .searchbar { display: flex; gap: 8px; align-items: center; background: var(--fill); border-radius: 10px; padding: 10px 12px; color: var(--sub); }
 .foot { color: var(--sub); font-size: 0.85rem; margin: 12px 4px 0; line-height: 1.6; }
 .fld { display: block; font-size: 0.88rem; font-weight: 600; margin-top: 12px; }
