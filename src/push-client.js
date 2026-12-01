@@ -117,6 +117,7 @@ export function notifyPushServer(type, title, body) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type, title, body }),
+      keepalive: true,
     }).catch(() => {});
   } catch {}
 }

@@ -62,6 +62,7 @@ export default async function handler(req, res) {
   try {
     if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
     const { type, title, body } = req.body || {};
+    console.log(`[push-send] ${type || "?"}: ${title || ""}`);
     const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !SUPABASE_URL || !SUPABASE_SERVICE_KEY)
       return res.status(500).json({ error: "push env vars missing (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, SUPABASE_URL, SUPABASE_SERVICE_KEY)" });
@@ -70,6 +71,7 @@ export default async function handler(req, res) {
     });
     if (!r.ok) return res.status(500).json({ error: "subs fetch " + r.status });
     const subs = await r.json();
+    console.log(`[push-send] subs: ${subs.length}`);
     if (!subs.length) return res.status(200).json({ ok: true, sent: 0, note: "no subscribed devices" });
     const payload = JSON.stringify({
       title: title || (type === "ticket" ? "🛠️ Bagong support ticket" : "📋 Bagong quote request"),
@@ -109,6 +111,7 @@ export default async function handler(req, res) {
         });
       } catch {}
     }
+    console.log(`[push-send] sent: ${sent}, pruned: ${dead.length}`);
     return res.status(200).json({ ok: true, sent, pruned: dead.length });
   } catch (e) {
     return res.status(500).json({ error: String(e?.message || e) });
