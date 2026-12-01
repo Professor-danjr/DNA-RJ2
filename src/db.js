@@ -226,6 +226,26 @@ create policy "open insert clients" on clients for insert with check (true);
 create policy "open read clients" on clients for select using (true);
 create policy "open update clients" on clients for update using (true) with check (true);
 create policy "open delete clients" on clients for delete using (true);
+-- Product/service warranties (one row per custom serial; set by developer in the Client ledger).
+-- start_at defaults to the day it is certified; expires_at is computed by the app
+-- from start_at + years/months/weeks/days, so the remaining time counts down by itself.
+create table if not exists warranties (
+  serial text primary key,
+  created_at timestamptz default now(),
+  client_email text,
+  product text,
+  years int default 0,
+  months int default 0,
+  weeks int default 0,
+  days int default 0,
+  start_at timestamptz default now(),
+  expires_at timestamptz
+);
+alter table warranties enable row level security;
+create policy "open insert warranties" on warranties for insert with check (true);
+create policy "open read warranties" on warranties for select using (true);
+create policy "open update warranties" on warranties for update using (true) with check (true);
+create policy "open delete warranties" on warranties for delete using (true);
 -- Video-call presence + invitations (one row per record room, e.g. 'dna-Q-ABC123').
 -- client_seen/dev_seen = last heartbeat; invite = none|pending|accepted|declined.
 create table if not exists call_rooms (

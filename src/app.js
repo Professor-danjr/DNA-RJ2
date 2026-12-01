@@ -197,6 +197,56 @@ const safeVideo = (u) => (typeof u === "string" && /^https?:/.test(u) ? u : "");
 const openCards = new Set();
 const cardHead = (key, top, sum) => `<button type="button" class="reqhead" data-expand="${esc(key)}" aria-expanded="${openCards.has(key)}"><span class="reqtop">${top}<span class="chev">›</span></span><span class="reqsum">${sum}</span></button>`;
 const cardDet = (key, inner) => `<div class="tdet" id="det-${esc(key)}"${openCards.has(key) ? "" : " hidden"}>${inner}</div>`;
+// Warranties: expiry = start + years/months/weeks/days (calendar-aware for
+// years/months), so the remaining time counts down by itself from date today.
+const warrantyExpiry = (from, d) => {
+  const t = new Date(from);
+  t.setFullYear(t.getFullYear() + (d.years | 0));
+  t.setMonth(t.getMonth() + (d.months | 0));
+  return new Date(t.getTime() + (((d.weeks | 0) * 7 + (d.days | 0)) * 86400000));
+};
+function warrantyLeft(expiresAt, nowMs) {
+  const end = new Date(expiresAt).getTime();
+  const now = nowMs ?? Date.now();
+  const diff = end - now;
+  if (!isFinite(end) || diff <= 0) return { expired: true, years: 0, months: 0, weeks: 0, days: 0, hh: 0, mm: 0, ss: 0, ms: Math.min(0, diff || 0) };
+  // Full calendar years + months first, then weeks/days/time from the rest.
+  const a = new Date(now), b = new Date(end);
+  let y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth();
+  const anchor = () => { const t = new Date(a); t.setFullYear(t.getFullYear() + y); t.setMonth(t.getMonth() + m); return t; };
+  if (anchor() > b) { m--; if (m < 0) { y--; m += 12; } }
+  if (m < 0) { y--; m += 12; }
+  let rest = Math.max(0, b - anchor());
+  const days = Math.floor(rest / 86400000);
+  const hh = Math.floor(rest % 86400000 / 3600000), mm = Math.floor(rest % 3600000 / 60000), ss = Math.floor(rest % 60000 / 1000);
+  return { expired: false, years: Math.max(0, y), months: Math.max(0, m), weeks: Math.floor(days / 7), days: days % 7, hh, mm, ss, ms: diff };
+}
+const pad2 = (n) => String(n).padStart(2, "0");
+function warrantyLeftText(L) {
+  const bits = [];
+  if (L.years) bits.push(`${L.years} year${L.years === 1 ? "" : "s"}`);
+  if (L.months) bits.push(`${L.months} month${L.months === 1 ? "" : "s"}`);
+  if (L.weeks) bits.push(`${L.weeks} week${L.weeks === 1 ? "" : "s"}`);
+  if (L.days) bits.push(`${L.days} day${L.days === 1 ? "" : "s"}`);
+  if (!bits.length) bits.push("less than a day");
+  return `${bits.join(", ")} · ${pad2(L.hh)}:${pad2(L.mm)}:${pad2(L.ss)}`;
+}
+const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(); } catch { return "—"; } };
+// Local mirror of warranties (same device) so the checker still works offline;
+// Supabase stays the source of truth across devices.
+const localWarranties = {
+  read() { try { return JSON.parse(localStorage.getItem("dna_warranties") || "[]"); } catch { return []; } },
+  write(w) {
+    try {
+      const all = localWarranties.read().filter((x) => x.serial !== w.serial);
+      all.push(w);
+      localStorage.setItem("dna_warranties", JSON.stringify(all));
+    } catch {}
+  },
+  remove(serial) {
+    try { localStorage.setItem("dna_warranties", JSON.stringify(localWarranties.read().filter((x) => x.serial !== serial))); } catch {}
+  },
+};
 
 function quoteSummary(q) {
   try {
@@ -306,6 +356,7 @@ async function refreshTrack() {
     if (qd) qd.textContent = quotes.length ? `${quotes.length} quote request${quotes.length > 1 ? "s" : ""} — tap to view` : "No quote requests yet — tap to view";
     const td = $("myTicketsDesc");
     if (td) td.textContent = tickets.length ? `${tickets.length} support ticket${tickets.length > 1 ? "s" : ""} — tap to view` : "No support tickets yet — tap to view";
+    refreshMyWarranties(); // signed-in client's warranties, automatic (own tick, no flicker)
   } catch (e) { log("track: " + (e.message || e)); }
   finally { refreshTrack.busy = false; }
 }
@@ -387,6 +438,62 @@ async function refreshProcess() {
   finally { refreshProcess.busy = false; }
 }
 
+function warrantyRowHTML(w) {
+  const L = warrantyLeft(w.expires_at);
+  const pill = L.expired ? `<span class="badge red">EXPIRED</span>` : `<span class="badge cert">VALID</span>`;
+  const left = L.expired
+    ? `expired ${esc(fmtDate(w.expires_at))}`
+    : `left: <span class="cd" data-exp="${esc(w.expires_at)}">${esc(warrantyLeftText(L))}</span>`;
+  return `<div class="wrow"><b>${esc(w.serial)}</b> ${pill}<br><span>${esc(w.product || "—")} · until ${esc(fmtDate(w.expires_at))} · ${left}</span><div class="row"><button type="button" data-email="${esc(w.client_email || "")}" data-serial="${esc(w.serial)}" data-act="ledger-warranty-del">Remove warranty</button></div></div>`;
+}
+
+// Client's own warranties (Track tab → My warranties): fetched automatically
+// for the signed-in account, remaining time ticks live every second.
+async function refreshMyWarranties() {
+  if (refreshMyWarranties.busy) return; refreshMyWarranties.busy = true;
+  try {
+    const el = $("trackWarrantiesEl"), desc = $("myWarrantiesDesc");
+    if (!el) return;
+    if (!myEmail) {
+      el.textContent = "Log in with your account to see your warranties (Profile tab).";
+      if (desc) desc.textContent = "Log in to see your warranties";
+      return;
+    }
+    el.textContent = "Loading…";
+    let rows = [];
+    try {
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { data, error } = await sb.from("warranties").select("*").ilike("client_email", myEmail).order("expires_at", { ascending: true }).limit(100);
+      if (error) throw error;
+      rows = data || [];
+    } catch (e) {
+      rows = localWarranties.read().filter((w) => String(w.client_email || "").toLowerCase() === String(myEmail).toLowerCase());
+      log("warranties: " + (e.message || e));
+    }
+    if (desc) desc.textContent = rows.length ? `${rows.length} product${rows.length > 1 ? "s" : ""} under warranty — tap to view` : "No warranties yet — tap to view";
+    el.innerHTML = rows.length ? rows.map((w) => {
+      const L = warrantyLeft(w.expires_at);
+      const pill = L.expired ? `<span class="badge red">EXPIRED</span>` : `<span class="badge cert">VALID</span>`;
+      const foot = L.expired
+        ? `Expired on ${esc(fmtDate(w.expires_at))}. File a ticket and we will help.`
+        : `<span class="cd" data-exp="${esc(w.expires_at)}">${esc(warrantyLeftText(L))}</span> left`;
+      return `<div class="t"><b>${esc(w.product || "Product/Service")}</b> ${pill}<br><span>Serial ${esc(w.serial)} · covered ${esc(fmtDate(w.start_at))} → ${esc(fmtDate(w.expires_at))}</span><div class="wcount">${foot}</div></div>`;
+    }).join("") : "No warranties yet — they appear here after DNA-RJ2 certifies your installation.";
+  } finally { refreshMyWarranties.busy = false; }
+}
+// Live ticker: every [data-exp] countdown on the page (client warranties +
+// dev ledger rows) counts down in real time without re-rendering.
+function tickWarrantyCountdowns() {
+  const now = Date.now();
+  document.querySelectorAll("[data-exp]").forEach((s) => {
+    try {
+      const L = warrantyLeft(s.dataset.exp, now);
+      s.textContent = L.expired ? "expired" : warrantyLeftText(L);
+    } catch {}
+  });
+}
+
 async function refreshLedger() {
   const le = $("ledgerEl");
   if (!le) return;
@@ -396,12 +503,67 @@ async function refreshLedger() {
     le.textContent = "Loading…";
     const { data, error } = await sb.from("clients").select("*").order("created_at", { ascending: false }).limit(100);
     if (error) throw error;
-    le.innerHTML = data.length ? data.map((r) => `<div class="t"><b>${esc(r.email)}</b><span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span><div class="row"><button type="button" data-email="${esc(r.email)}" data-act="ledger-cert">Certify</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-del">Delete</button></div></div>`).join("") : "No clients yet.";
+    let warr = [];
+    try {
+      const w = await sb.from("warranties").select("*").order("expires_at", { ascending: true }).limit(500);
+      if (w.error) throw w.error;
+      warr = w.data || [];
+    } catch (we) { log("ledger warranties: " + (we.message || we) + " — run the setup SQL to enable warranties."); }
+    const byEmail = {};
+    for (const w of warr) {
+      const k = String(w.client_email || "").toLowerCase();
+      (byEmail[k] = byEmail[k] || []).push(w);
+    }
+    le.innerHTML = data.length ? data.map((r) => {
+      const ws = (byEmail[String(r.email || "").toLowerCase()] || []).map(warrantyRowHTML).join("");
+      return `<div class="t"><b>${esc(r.email)}</b><span class="badge ${r.is_certified ? "cert" : "not"}">${r.is_certified ? "CERTIFIED" : "not certified"}</span><br><span>Signed up ${esc(r.created_at ? new Date(r.created_at).toLocaleDateString() : "—")}${r.certified_at ? " · Certified " + esc(new Date(r.certified_at).toLocaleDateString()) : ""}</span>${ws}<div class="row"><button type="button" data-email="${esc(r.email)}" data-act="ledger-cert">Certify</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-uncert">Remove</button><button type="button" data-email="${esc(r.email)}" data-act="ledger-del">Delete</button></div></div>`;
+    }).join("") : "No clients yet.";
   } catch (e) {
     const msg = "Ledger: " + (e.message || e);
     le.textContent = msg;
     log(msg);
   }
+}
+
+// Certify dialog: developer types a custom serial + product/service + duration
+// (years/months/weeks/days). The remaining time counts down by itself from today.
+let certEmail = null, certTick = null;
+const CERT_PRESETS = {
+  panels: { product: "Solar panels", years: 15, months: 0, weeks: 0, days: 0 },
+  deye: { product: "Deye inverter", years: 10, months: 0, weeks: 0, days: 0 },
+  battery: { product: "LiFePO₄ battery", years: 8, months: 0, weeks: 0, days: 0 },
+  work: { product: "Workmanship", years: 2, months: 0, weeks: 0, days: 0 },
+};
+function certDuration() {
+  const n = (id) => Math.max(0, parseInt($(id)?.value || "0", 10) || 0);
+  return { years: n("certYearsInput"), months: n("certMonthsInput"), weeks: n("certWeeksInput"), days: n("certDaysInput") };
+}
+function refreshCertLive() {
+  const el = $("certLiveEl");
+  if (!el || $("certDialogEl")?.hidden) return;
+  const d = certDuration();
+  const total = d.years + d.months + d.weeks + d.days;
+  if (!total) { el.innerHTML = `Enter a warranty length above — years, months, weeks or days.`; return; }
+  const exp = warrantyExpiry(Date.now(), d);
+  const L = warrantyLeft(exp.getTime());
+  el.innerHTML = `Covers until <b>${esc(fmtDate(exp))}</b><br>Remaining: <span class="cd">${esc(warrantyLeftText(L))}</span><br><span style="opacity:.7">years · months · weeks · days · time — counting down from today.</span>`;
+}
+function openCertDialog(email) {
+  certEmail = email;
+  if ($("certEmailEl")) $("certEmailEl").textContent = email;
+  if ($("certSerialInput")) $("certSerialInput").value = "";
+  if ($("certProductInput")) $("certProductInput").value = "";
+  if ($("certNoteEl")) $("certNoteEl").textContent = "Warranty starts today and counts down by itself.";
+  if ($("certDialogEl")) $("certDialogEl").hidden = false;
+  refreshCertLive();
+  if (certTick) clearInterval(certTick);
+  certTick = setInterval(refreshCertLive, 1000);
+  setTimeout(() => { try { $("certSerialInput")?.focus(); } catch {} }, 50);
+}
+function closeCertDialog() {
+  if ($("certDialogEl")) $("certDialogEl").hidden = true;
+  if (certTick) { clearInterval(certTick); certTick = null; }
+  certEmail = null;
 }
 
 async function refreshSupportGate() {
@@ -487,6 +649,7 @@ async function boot() {
   initTabs();
   initScrollAutoplay();
   tickClock(); setInterval(tickClock, 10000);
+  tickWarrantyCountdowns(); setInterval(tickWarrantyCountdowns, 1000);
   paintCompany();
   paint();
   applyAdmin();
@@ -967,13 +1130,59 @@ async function boot() {
     finally { uplov.remove(); if (btn) btn.disabled = false; }
   });
 
-  on("warrantyCheckBtn", () => {
-    const s = ($("warrantySerialInput")?.value || "").trim().toUpperCase();
-    const el = $("warrantyResultEl");
-    if (!s) { if (el) el.textContent = "Type your serial first."; return; }
-    const covered = s.includes("2024") || s.includes("2025") || s.startsWith("PB-");
-    if (el) el.textContent = covered ? `${s}: likely under warranty. File a ticket below with your receipt.` : `${s}: not recognized. File a ticket and we will verify manually.`;
+  // Client warranties appear automatically in the Track tab (My warranties) —
+  // no manual serial check. The remaining time ticks live via data-exp spans.
+  on("certCancelBtn", () => closeCertDialog());
+  on("certDialogEl", (e) => { if (e.target && e.target.id === "certDialogEl") closeCertDialog(); });
+  ["certYearsInput", "certMonthsInput", "certWeeksInput", "certDaysInput"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("input", refreshCertLive);
   });
+  if ($("certPresetsEl")) $("certPresetsEl").addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-certpreset]");
+    if (!b) return;
+    const p = CERT_PRESETS[b.dataset.certpreset];
+    if (!p) return;
+    if ($("certProductInput")) $("certProductInput").value = p.product;
+    if ($("certYearsInput")) $("certYearsInput").value = p.years;
+    if ($("certMonthsInput")) $("certMonthsInput").value = p.months;
+    if ($("certWeeksInput")) $("certWeeksInput").value = p.weeks;
+    if ($("certDaysInput")) $("certDaysInput").value = p.days;
+    refreshCertLive();
+  });
+  on("certSaveBtn", async () => {
+    const note = $("certNoteEl"), btn = $("certSaveBtn");
+    const serial = ($("certSerialInput")?.value || "").trim().toUpperCase();
+    const product = ($("certProductInput")?.value || "").trim();
+    const d = certDuration();
+    if (!certEmail) return;
+    if (!serial) { if (note) note.textContent = "Type a custom serial number first."; try { $("certSerialInput")?.focus(); } catch {} return; }
+    if (!product) { if (note) note.textContent = "Type the product or service first."; try { $("certProductInput")?.focus(); } catch {} return; }
+    if (!d.years && !d.months && !d.weeks && !d.days) { if (note) note.textContent = "Enter a warranty length — years, months, weeks or days."; return; }
+    const startAt = new Date();
+    const expiresAt = warrantyExpiry(startAt, d);
+    const row = { serial, client_email: certEmail, product, years: d.years, months: d.months, weeks: d.weeks, days: d.days, start_at: startAt.toISOString(), expires_at: expiresAt.toISOString() };
+    try {
+      if (btn) btn.disabled = true;
+      if (note) note.textContent = "Saving…";
+      const { getSupabase } = await import("./supabase-client.js");
+      const sb = await getSupabase(cfg);
+      const { error } = await sb.from("warranties").upsert(row, { onConflict: "serial" });
+      if (error) throw error;
+      const { error: cErr, data: cData } = await sb.from("clients").update({ is_certified: true, certified_at: new Date().toISOString() }).eq("email", certEmail).select("email");
+      if (cErr) throw cErr;
+      if (!cData?.length) throw new Error("blocked by database policy — run the setup SQL.");
+      localWarranties.write(row);
+      log(`ledger: ${certEmail} certified + warranty ${serial} until ${expiresAt.toLocaleDateString()}.`);
+      closeCertDialog();
+      refreshLedger();
+    } catch (err) {
+      if (note) note.textContent = "Save failed: " + (err.message || err);
+      log("ledger cert: " + (err.message || err));
+      if (btn) btn.disabled = false;
+    }
+  });
+  on("myWarrantiesRefreshBtn", () => { refreshMyWarranties(); });
 
   const supportForm = $("supportForm");
   if (supportForm) supportForm.addEventListener("submit", async (e) => {
@@ -1071,6 +1280,8 @@ async function boot() {
     if ($("myRequestsGroupEl")) $("myRequestsGroupEl").hidden = name !== "menu";
     if ($("myQuotesGroupEl")) $("myQuotesGroupEl").hidden = name !== "quotes";
     if ($("myTicketsGroupEl")) $("myTicketsGroupEl").hidden = name !== "tickets";
+    if ($("myWarrantiesGroupEl")) $("myWarrantiesGroupEl").hidden = name !== "warranties";
+    if (name === "warranties") refreshMyWarranties();
   }
   // Developer Track menu: cards open Process / Ledger as sub-pages with Back.
   function showDevView(name) {
@@ -1214,6 +1425,23 @@ async function boot() {
     if (kind === "ledger") {
       const em = b.dataset.email;
       if (!em) return;
+      if (act === "cert") { openCertDialog(em); return; } // dialog saves the warranty + certifies
+      if (act === "warranty-del") {
+        const serial = b.dataset.serial;
+        if (!serial) return;
+        try {
+          b.disabled = true;
+          const { getSupabase } = await import("./supabase-client.js");
+          const sb = await getSupabase(cfg);
+          const { error, data } = await sb.from("warranties").delete().eq("serial", serial).select("serial");
+          if (error) throw error;
+          if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
+          localWarranties.remove(serial);
+          log(`ledger: warranty ${serial} removed.`);
+          refreshLedger();
+        } catch (err) { log("ledger: " + (err.message || err)); b.disabled = false; }
+        return;
+      }
       try {
         b.disabled = true;
         const { getSupabase } = await import("./supabase-client.js");
@@ -1222,10 +1450,8 @@ async function boot() {
           const { error, data } = await sb.from("clients").delete().eq("email", em).select("email");
           if (error) throw error;
           if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
-        } else if (act === "cert" || act === "uncert") {
-          const { error, data } = await sb.from("clients").update(act === "cert"
-            ? { is_certified: true, certified_at: new Date().toISOString() }
-            : { is_certified: false, certified_at: null }).eq("email", em).select("email");
+        } else if (act === "uncert") {
+          const { error, data } = await sb.from("clients").update({ is_certified: false, certified_at: null }).eq("email", em).select("email");
           if (error) throw error;
           if (!data?.length) throw new Error("blocked by database policy — run the setup SQL.");
         } else return;
@@ -1302,7 +1528,7 @@ async function boot() {
       }
       showDevView.lastDev = dev;
       if (dev) {
-        ["myRequestsGroupEl", "myQuotesGroupEl", "myTicketsGroupEl"].forEach((id) => { const g = $(id); if (g) g.hidden = true; });
+        ["myRequestsGroupEl", "myQuotesGroupEl", "myTicketsGroupEl", "myWarrantiesGroupEl"].forEach((id) => { const g = $(id); if (g) g.hidden = true; });
       } else if (showClientView.lastDev === true) {
         showClientView("menu"); // just left dev mode -> back to client menu
       }

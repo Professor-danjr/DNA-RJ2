@@ -1,0 +1,4 @@
+// DNA-RJ2 solar company profile. All UI lives in index.html + src/; this file only holds metadata.
+$meta
+  title = DNA-RJ2 — Solar Company Profile
+  description = Customized solar solutions for residential and commercial properties. Get a quote, after-sales support, and project tracking from DNA-RJ2.

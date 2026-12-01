@@ -1,21 +1,11 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>DNA-RJ2 — Solar Company Profile</title>
-<meta name="description" content="Customized solar solutions for residential and commercial properties. Get a quote, after-sales support, and project tracking from DNA-RJ2." />
-<meta name="theme-color" content="#060607" />
+<link rel="stylesheet" href="src/styles.css" />
 <link rel="icon" href="src/images/logo.png" />
-<link rel="apple-touch-icon" href="src/images/apple-touch-icon.png" />
 <link rel="manifest" href="src/manifest.webmanifest" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<link rel="stylesheet" href="src/styles.css" />
-<style>html { color-scheme: dark; }</style>
-</head>
-<body>
+<link rel="apple-touch-icon" href="src/images/apple-touch-icon.png" />
 <!-- Admin: open with ?admin=1 or tap the avatar 5x to reveal Backend + System log. Clients never see them. -->
 <div class="phone">
 <div class="screen">
@@ -95,20 +85,21 @@
 </form>
 </div></div>
 <div class="group"><div class="group-title">After-sales support</div>
-<div class="cell col"><div class="cell-title">Warranty checker</div><label class="fld">Serial number<input type="text" id="warrantySerialInput" placeholder="e.g. PB-2024-001" autocomplete="off" /></label><div class="row"><button id="warrantyCheckBtn">Check</button></div><small class="muted" id="warrantyResultEl">Type your serial to see demo coverage.</small></div>
+<div class="cell col"><div class="cell-title">My warranties</div><div class="cell-sub">Your products and services are listed automatically in the Track tab → My warranties, with a live countdown.</div></div>
 </div>
 <div class="group"><div class="group-title">Help center</div>
-<details class="faq" open><summary>No output after install</summary><p>Check the breaker and inverter display first, then send your serial plus a photo of the inverter screen in the ticket form below.</p></details>
-<details class="faq"><summary>How long is the warranty</summary><p>Panels up to 12 years product warranty plus performance warranty, inverters 5 to 10 years depending on brand, batteries 8 years, and 1 year workmanship from our team.</p></details>
+<details class="faq" open><summary>No output after install</summary><p>Check the inverter display first, take a photo, then contact our team through the ticket form above.</p></details>
+<details class="faq"><summary>How long is the warranty</summary><p>Solar panels 15 years, Deye inverters 10 years (2026 models only), LiFePO₄ batteries 8 years, and 2 years workmanship from our team.</p></details>
 <details class="faq"><summary>Do you offer maintenance</summary><p>Yes. We offer cleaning and preventive checkups to keep output high.</p></details>
 <details class="faq"><summary>How fast is service</summary><p>Metro Manila within 24 to 48 hours, nearby provinces 2 to 4 days.</p></details>
 </div>
 </section>
 <section class="page" role="tabpanel" id="trackPageEl" aria-labelledby="tab-track" hidden>
 <div class="group" id="devMenuGroupEl" hidden><div class="group-title">Developer</div><div class="cell col"><button type="button" class="menucard" data-devview="process-quotes"><span class="svcnum">01</span><b>Process quotes</b><span class="desc">Review and update all quote requests</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="process-tickets"><span class="svcnum">02</span><b>Process tickets</b><span class="desc">Review and resolve support tickets</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-devview="ledger"><span class="svcnum">03</span><b>Client ledger</b><span class="desc">Certify clients for Report an Issue</span><span class="svcplus">›</span></button></div></div>
-<div class="group" id="myRequestsGroupEl"><div class="group-title">My requests</div><div class="cell col"><button type="button" class="menucard" data-clientview="quotes"><span class="svcnum">01</span><b>My quotes</b><span class="desc" id="myQuotesDesc">Your quote requests — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-clientview="tickets"><span class="svcnum">02</span><b>My tickets</b><span class="desc" id="myTicketsDesc">Your support tickets — tap to view</span><span class="svcplus">›</span></button><div class="row"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div></div></div>
+<div class="group" id="myRequestsGroupEl"><div class="group-title">My requests</div><div class="cell col"><button type="button" class="menucard" data-clientview="quotes"><span class="svcnum">01</span><b>My quotes</b><span class="desc" id="myQuotesDesc">Your quote requests — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-clientview="tickets"><span class="svcnum">02</span><b>My tickets</b><span class="desc" id="myTicketsDesc">Your support tickets — tap to view</span><span class="svcplus">›</span></button><button type="button" class="menucard" data-clientview="warranties"><span class="svcnum">03</span><b>My warranties</b><span class="desc" id="myWarrantiesDesc">Your products under warranty — tap to view</span><span class="svcplus">›</span></button><div class="row"><button id="trackRefreshBtn">Refresh</button><button id="trackClearBtn" hidden>Clear device</button></div></div></div>
 <div class="group" id="myQuotesGroupEl" hidden><div class="group-title">My quotes</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myQuotesRefreshBtn">Refresh</button></div><div id="trackQuotesEl" class="tracklist">No quotes yet.</div></div></div>
 <div class="group" id="myTicketsGroupEl" hidden><div class="group-title">My tickets</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myTicketsRefreshBtn">Refresh</button></div><div id="trackTicketsEl" class="tracklist">No tickets yet.</div></div></div>
+<div class="group" id="myWarrantiesGroupEl" hidden><div class="group-title">My warranties</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-clientview="menu">‹ Back</button><button id="myWarrantiesRefreshBtn">Refresh</button></div><div id="trackWarrantiesEl" class="tracklist">No warranties yet.</div></div></div>
 <div class="group" id="processQuotesGroupEl" hidden><div class="group-title">Quotes (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processQuotesRefreshBtn">Refresh</button></div><div id="processQuotesEl" class="tracklist">No quotes.</div></div></div>
 <div class="group" id="processTicketsGroupEl" hidden><div class="group-title">Tickets (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="processTicketsRefreshBtn">Refresh</button></div><div id="processTicketsEl" class="tracklist">No tickets.</div></div></div>
 <div class="group" id="ledgerGroupEl" hidden><div class="group-title">Client ledger (developer)</div><div class="cell col"><div class="row" style="margin-top:0"><button type="button" data-devview="menu">‹ Back</button><button id="ledgerRefreshBtn">Refresh</button></div><div class="cell-sub">Every signed-up account appears here. Certify a client after DNA-RJ2 installs their system — only certified clients can use Report an Issue.</div><div id="ledgerEl" class="tracklist">No clients yet.</div></div></div>
@@ -140,9 +131,31 @@
 <a class="fab plain" href="https://m.me/anonsoftwares.danilojr" target="_blank" rel="noopener" aria-label="Chat with us on Messenger"><img src="src/images/messenger-logo.png" alt="" /></a>
 <a class="fab" href="https://maps.app.goo.gl/pXd3HRVBvdVna6m18?g_st=ac" target="_blank" rel="noopener" aria-label="Find us on Google Maps"><img src="src/images/maps-logo.png" alt="" /></a>
 </div>
+<div class="certback" id="certDialogEl" hidden>
+<div class="certcard" role="dialog" aria-modal="true" aria-labelledby="certTitleEl">
+<h3 id="certTitleEl">Certify client</h3>
+<p class="certsub" id="certEmailEl"></p>
+<label class="fld">Custom serial number<input type="text" id="certSerialInput" placeholder="e.g. DNA-2026-0001" autocomplete="off" /></label>
+<label class="fld">Product / Service<input type="text" id="certProductInput" placeholder="e.g. Deye 6kW Hybrid Inverter" autocomplete="off" /></label>
+<div class="certpresets" id="certPresetsEl">
+<button type="button" data-certpreset="panels">Panels 15y</button>
+<button type="button" data-certpreset="deye">Deye 10y</button>
+<button type="button" data-certpreset="battery">Battery 8y</button>
+<button type="button" data-certpreset="work">Workmanship 2y</button>
+</div>
+<div class="certgrid">
+<label class="fld">Years<input type="number" id="certYearsInput" min="0" max="50" value="1" /></label>
+<label class="fld">Months<input type="number" id="certMonthsInput" min="0" max="36" value="0" /></label>
+<label class="fld">Weeks<input type="number" id="certWeeksInput" min="0" max="52" value="0" /></label>
+<label class="fld">Days<input type="number" id="certDaysInput" min="0" max="365" value="0" /></label>
+</div>
+<div class="certlive" id="certLiveEl"></div>
+<div class="row"><button class="primary" id="certSaveBtn">Save warranty</button><button id="certCancelBtn">Cancel</button></div>
+<small class="muted" id="certNoteEl">Warranty starts today and counts down by itself.</small>
+</div>
+</div>
 </div>
 </div>
 <script>window.__APP_CONFIG = { supabaseUrl: "https://auozcwqlhairyzvyrxrv.supabase.co", supabaseAnonKey: "sb_publishable_97UxEJeOXsW3vsB6GtmQhg_bFqt5U91" };</script>
 <script type="module" src="src/app.js"></script>
-</body>
-</html>
+<style> html { color-scheme: dark; } </style>

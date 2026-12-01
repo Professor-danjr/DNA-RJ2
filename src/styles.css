@@ -334,3 +334,26 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
   .phone { border-radius: 28px; overflow: hidden; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7); border: 1px solid var(--line); }
   .tabbar { border-radius: 0 0 28px 28px; }
 }
+/* Certify warranty dialog (developer): serial + product/service + duration, live countdown. */
+.certback { position: fixed; inset: 0; z-index: 10002; background: rgba(5,8,12,0.72); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.certback[hidden] { display: none; }
+.certcard { width: 100%; max-width: 430px; background: #141821; border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 20px 18px; color: #fff; box-shadow: 0 18px 50px rgba(0,0,0,0.5); max-height: calc(100vh - 60px); overflow-y: auto; }
+.certcard h3 { margin: 0; font-size: 1rem; }
+.certsub { margin: 2px 0 10px; font-size: 0.8rem; color: #9aa3b2; overflow-wrap: anywhere; }
+.certpresets { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; }
+.certpresets button { padding: 6px 12px; font-size: 0.75rem; border-radius: 999px; }
+.certgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.certlive { margin: 10px 0; background: rgba(46,204,113,0.08); border: 1px solid rgba(46,204,113,0.3); border-radius: 12px; padding: 10px 12px; font-size: 0.82rem; line-height: 1.7; }
+.certlive .cd { font-variant-numeric: tabular-nums; font-weight: 700; color: #7bed9f; }
+/* Warranty checker result (client): VALID / EXPIRED card. */
+.wres { margin-top: 8px; font-size: 0.85rem; color: var(--sub); line-height: 1.6; }
+.wres .wcard { background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--text); }
+.wres .wcard + .wcard { margin-top: 8px; }
+.wres .cd { font-variant-numeric: tabular-nums; font-weight: 700; }
+/* Per-client warranty rows inside the developer ledger. */
+.wrow { margin-top: 8px; background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; font-size: 0.8rem; line-height: 1.6; }
+.wrow .row { margin-top: 6px; }
+.wrow .row button { padding: 4px 12px; font-size: 0.75rem; }
+/* Client warranty countdown (Track tab → My warranties): big live numbers. */
+.wcount { margin-top: 6px; font-size: 0.9rem; }
+.wcount .cd, .wrow .cd { font-variant-numeric: tabular-nums; font-weight: 700; color: #7bed9f; }
