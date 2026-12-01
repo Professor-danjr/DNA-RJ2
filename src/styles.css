@@ -243,6 +243,13 @@ input:user-invalid + .error-msg, textarea:user-invalid + .error-msg, select:user
 .upltrack { height: 12px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
 /* Fast top progress bar: every manual Refresh sweeps it so the tap is visible. */
 #refreshBarEl { position: fixed; top: 0; left: 0; height: 3px; width: 0%; z-index: 9999; pointer-events: none; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, #ffd34d, #ff9d2e); box-shadow: 0 0 8px rgba(255,180,40,0.9); }
+/* Instant tap confirmation: every button squishes + flashes, plus a gold ripple where the finger landed. */
+button { transition: transform .1s ease, filter .1s ease; }
+button:active { transform: scale(.94); filter: brightness(1.3); }
+.menucard { transition: transform .1s ease, filter .1s ease; }
+.menucard:active { transform: scale(.985); filter: brightness(1.25); }
+.taprip { position: fixed; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: rgba(255,211,77,.55); box-shadow: 0 0 10px rgba(255,180,40,.8); pointer-events: none; z-index: 10000; animation: taprip .45s ease-out forwards; }
+@keyframes taprip { from { transform: scale(.4); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
 .uplfill { height: 100%; width: 5%; border-radius: 999px; background: linear-gradient(90deg, #2e7d32, #66bb6a, #2e7d32); background-size: 200% 100%; animation: uplslide 1.1s linear infinite; transition: width 0.35s ease; }
 @keyframes uplslide { to { background-position: -200% 0; } }
 .uplstage { margin-top: 10px; font-size: 0.78rem; color: #7cc4ff; min-height: 1.2em; }

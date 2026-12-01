@@ -367,8 +367,7 @@ function refreshBarDone() {
   clearTimeout(refreshBarT);
   refreshBarT = setTimeout(() => { b.hidden = true; b.style.width = "0%"; }, 200);
 }
-function withRefreshBar(fn) {
-  return (...a) => {
+function withRefreshBar(fn) {  return (...a) => {
     refreshBarStart();
     const min = new Promise((r) => setTimeout(r, 600));
     Promise.resolve()
@@ -377,6 +376,18 @@ function withRefreshBar(fn) {
       .finally(() => { min.then(refreshBarDone); });
   };
 }
+// Global tap ripple: instant gold ripple where the finger landed, on any tap.
+document.addEventListener("pointerdown", (e) => {
+  try {
+    if (!e.target.closest("button, a, .qpill")) return;
+    const s = document.createElement("span");
+    s.className = "taprip";
+    s.style.left = e.clientX + "px";
+    s.style.top = e.clientY + "px";
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 500);
+  } catch {}
+}, { passive: true });
 async function refreshTrack() {  if (refreshTrack.busy) return; refreshTrack.busy = true;
   try {
     // Privacy: pass the signed-in email so listMine only returns this
