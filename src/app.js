@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v97";
+const APP_VERSION = "v98";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -893,7 +893,16 @@ let booted = false;
 async function boot() {
   if (booted) return; booted = true;
   log("app " + APP_VERSION + " booted.");
-  import("./push-client.js").then(async (m) => { try { log("push SW: " + await m.getActiveSwVersion() + "."); } catch {} }).catch(() => {});
+  import("./push-client.js").then(async (m) => {
+    try {
+      const v0 = await m.getActiveSwVersion();
+      log("push SW: " + v0 + ".");
+      if (/^old/i.test(v0)) {
+        log("push SW: nag-a-update sa bago…");
+        log("push SW after update: " + await m.updateSw() + ".");
+      }
+    } catch {}
+  }).catch(() => {});
   initTabs();
   initScrollAutoplay();
   tickClock(); setInterval(tickClock, 10000);

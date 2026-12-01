@@ -141,6 +141,22 @@ export async function getActiveSwVersion() {
     });
   } catch { return "?"; }
 }
+// Force the browser to fetch the newest src/sw.js and activate it.
+// Needed because our worker lives under /src/ scope while the page is at /,
+// so automatic update checks rarely trigger. Subscription survives (same scope).
+export async function updateSw() {
+  try {
+    const reg = await findPushReg();
+    if (!reg) return "none";
+    try { await reg.update(); } catch {}
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const v = await getActiveSwVersion();
+      if (v !== "none" && v !== "?" && !/^old/i.test(v)) return v;
+    }
+    return await getActiveSwVersion();
+  } catch { return "?"; }
+}
 export async function pushServerTest() {
   const r = await fetch("/api/push-send", {
     method: "POST",
