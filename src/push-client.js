@@ -109,6 +109,18 @@ export async function pushLocalTest() {
     tag: "dna-test",
   });
 }
+
+export async function pushServerTest() {
+  const r = await fetch("/api/push-send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "ping", title: "ping", body: "server test" }),
+    keepalive: true,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("server " + r.status));
+  return j; // {ok, sent, pruned}
+}
 // Fire-and-forget: after a quote/ticket is filed, tell /api/push-send to fan
 // out a phone-bar notification to subscribed devices. Never throws.
 export function notifyPushServer(type, title, body) {

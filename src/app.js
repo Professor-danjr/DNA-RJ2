@@ -1068,6 +1068,21 @@ async function boot() {
       log("push test: " + (e.message || e));
     }
   });
+  on("pushServerTestBtn", async () => {
+    const st = $("pushStatusEl"), btn = $("pushServerTestBtn");
+    try {
+      if (btn) btn.disabled = true;
+      if (st) st.textContent = "Nagpapadala ng server test…";
+      const { pushServerTest } = await import("./push-client.js");
+      const j = await pushServerTest();
+      if (st) st.textContent = `Server: ${j.sent} naipadala (subs: tingnan ang Vercel logs). Tingnan ang notification bar.`;
+      log(`push: server test sent=${j.sent} pruned=${j.pruned || 0}.`);
+    } catch (e) {
+      if (st) st.textContent = "Server test failed: " + (e.message || e);
+      log("push server test: " + (e.message || e));
+    }
+    finally { if (btn) btn.disabled = false; paintPushToggle(); }
+  });
 
   // ---- Detailed quote form: categorized appliance loads ----
   const qv = (id) => ($(id)?.value || "").trim();

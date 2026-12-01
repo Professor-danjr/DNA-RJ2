@@ -73,6 +73,9 @@ export default async function handler(req, res) {
     const subs = await r.json();
     console.log(`[push-send] subs: ${subs.length}`);
     if (!subs.length) return res.status(200).json({ ok: true, sent: 0, note: "no subscribed devices" });
+    // Server test ("ping"): body-less push — no encryption involved.
+    // If this arrives but data pushes don't, the payload crypto is the culprit.
+    const isPing = type === "ping";
     const payload = JSON.stringify({
       title: title || (type === "ticket" ? "🛠️ Bagong support ticket" : "📋 Bagong quote request"),
       body: body || "",
@@ -84,18 +87,27 @@ export default async function handler(req, res) {
     const dead = [];
     await Promise.all(subs.map(async (s) => {
       try {
-        const enc = encryptPush(s.p256dh, s.auth, payload);
-        const pr = await fetch(s.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Encoding": "aes128gcm",
-            "Content-Type": "application/octet-stream",
-            TTL: "86400",
-            Urgency: "high",
-            Authorization: vapidAuthHeader(s.endpoint, subject, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY),
-          },
-          body: enc,
-        });
+        const headers = {
+          TTL: "86400",
+          Urgency: "high",
+          Authorization: vapidAuthHeader(s.endpoint, subject, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY),
+        };
+        let res2;
+        if (isPing) {
+          res2 = await fetch(s.endpoint, { method: "POST", headers });
+        } else {
+          const enc = encryptPush(s.p256dh, s.auth, payload);
+          res2 = await fetch(s.endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Encoding": "aes128gcm",
+              "Content-Type": "application/octet-stream",
+              ...headers,
+            },
+            body: enc,
+          });
+        }
+        const pr = res2;
         if (pr.status === 404 || pr.status === 410) dead.push(s.endpoint);
         else if (!pr.ok) throw new Error("push endpoint " + pr.status);
         else sent++;
