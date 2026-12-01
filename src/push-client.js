@@ -16,12 +16,26 @@ export function pushSupported() {
   } catch { return false; }
 }
 
+// The SW lives at src/sw.js (scope /src/) while pages live at /,
+// so no-arg getRegistration() can't see it — find it explicitly.
+async function findPushReg() {
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const hit = regs.find((r) =>
+      [r.active, r.installing, r.waiting].some((w) => {
+        try { return (w?.scriptURL || "").includes("sw.js"); } catch { return false; }
+      }) || String(r.scope || "").includes("/src/"));
+    if (hit) return hit;
+  } catch {}
+  try { return await navigator.serviceWorker.getRegistration("src/sw.js"); } catch { return undefined; }
+}
+
 // "unsupported" | "denied" | "subscribed" | "off"
 export async function pushStatus() {
   if (!pushSupported()) return "unsupported";
   try {
     if (Notification.permission === "denied") return "denied";
-    const reg = await navigator.serviceWorker.getRegistration();
+    const reg = await findPushReg();
     const sub = await reg?.pushManager.getSubscription();
     return sub ? "subscribed" : "off";
   } catch { return "unsupported"; }
@@ -69,7 +83,7 @@ export async function pushEnable(onStep) {
 
 export async function pushDisable() {
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
+    const reg = await findPushReg();
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return true;
     const endpoint = sub.endpoint;
@@ -85,6 +99,16 @@ export async function pushDisable() {
   } catch (e) { throw e; }
 }
 
+export async function pushLocalTest() {
+  const reg = await findPushReg();
+  if (!reg) throw new Error("Walang service worker — i-tap muna ang Enable push notifications.");
+  await reg.showNotification("🔔 DNA-RJ2 test", {
+    body: "Kung nakita mo ito sa notification bar, gumagana ang display ng phone mo.",
+    icon: "./images/logo.png",
+    badge: "./images/logo.png",
+    tag: "dna-test",
+  });
+}
 // Fire-and-forget: after a quote/ticket is filed, tell /api/push-send to fan
 // out a phone-bar notification to subscribed devices. Never throws.
 export function notifyPushServer(type, title, body) {

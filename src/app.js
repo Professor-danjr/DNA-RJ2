@@ -1056,6 +1056,18 @@ async function boot() {
     finally { if (btn) btn.disabled = false; paintPushToggle(); }
   });
   paintPushToggle();
+  on("pushTestBtn", async () => {
+    const st = $("pushStatusEl");
+    try {
+      const { pushLocalTest } = await import("./push-client.js");
+      await pushLocalTest();
+      if (st) st.textContent = "Test notification ipinadala — tingnan ang notification bar.";
+      log("push: local test shown.");
+    } catch (e) {
+      if (st) st.textContent = "Test failed: " + (e.message || e);
+      log("push test: " + (e.message || e));
+    }
+  });
 
   // ---- Detailed quote form: categorized appliance loads ----
   const qv = (id) => ($(id)?.value || "").trim();
