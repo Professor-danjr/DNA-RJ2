@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v96";
+const APP_VERSION = "v97";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -893,6 +893,7 @@ let booted = false;
 async function boot() {
   if (booted) return; booted = true;
   log("app " + APP_VERSION + " booted.");
+  import("./push-client.js").then(async (m) => { try { log("push SW: " + await m.getActiveSwVersion() + "."); } catch {} }).catch(() => {});
   initTabs();
   initScrollAutoplay();
   tickClock(); setInterval(tickClock, 10000);
@@ -1078,6 +1079,20 @@ async function boot() {
     } catch (e) {
       if (st) st.textContent = "Test failed: " + (e.message || e);
       log("push test: " + (e.message || e));
+    }
+  });
+  on("pushImgTestBtn", async () => {
+    const st = $("pushStatusEl");
+    try {
+      const { pushLocalImageTest, getActiveSwVersion } = await import("./push-client.js");
+      const v = await getActiveSwVersion();
+      log("push SW version: " + v + ".");
+      await pushLocalImageTest();
+      if (st) st.textContent = `Img test ipinadala (SW: ${v}) — i-expand ang notification, dapat may malaking picture.`;
+      log("push: local img test shown.");
+    } catch (e) {
+      if (st) st.textContent = "Img test failed: " + (e.message || e);
+      log("push img test: " + (e.message || e));
     }
   });
   on("pushServerTestBtn", async () => {

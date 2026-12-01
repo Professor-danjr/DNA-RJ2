@@ -110,6 +110,37 @@ export async function pushLocalTest() {
   });
 }
 
+// Local-only image test: bypasses push/crypto/server — tests ONLY whether this
+// phone can render notification pictures at all (uses a bundled site image).
+export async function pushLocalImageTest() {
+  const reg = await findPushReg();
+  if (!reg) throw new Error("Walang service worker — i-tap muna ang Enable push notifications.");
+  await reg.showNotification("⚠️ Support ticket (img test)", {
+    body: "Kung may malaking picture sa ilalim nito, kaya ng phone mo ang image notifications — i-expand kung collapsed.",
+    icon: "./images/logo.png",
+    badge: "./images/logo.png",
+    image: new URL("src/images/brands/dyness.jpg", location.href).href,
+    tag: "dna-img-test",
+  });
+}
+
+// Which service worker is actually active: "sw7-img" | "none" | "old (…)".
+// Proves whether the phone already runs the new worker or the old one.
+export async function getActiveSwVersion() {
+  try {
+    const reg = await findPushReg();
+    const sw = reg?.active;
+    if (!sw) return "none";
+    return await new Promise((resolve) => {
+      let done = false;
+      const to = setTimeout(() => { if (!done) { done = true; resolve("old (no reply — lumang SW pa ang aktibo)"); } }, 3000);
+      const ch = new MessageChannel();
+      ch.port1.onmessage = (e) => { if (!done) { done = true; clearTimeout(to); resolve(e.data?.swVersion || "old"); } };
+      try { sw.postMessage({ type: "get-version" }, [ch.port2]); }
+      catch { if (!done) { done = true; clearTimeout(to); resolve("old"); } }
+    });
+  } catch { return "?"; }
+}
 export async function pushServerTest() {
   const r = await fetch("/api/push-send", {
     method: "POST",

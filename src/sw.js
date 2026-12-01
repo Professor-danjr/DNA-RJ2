@@ -1,3 +1,11 @@
+// Bump when this worker changes so the page can confirm WHICH worker is active.
+const SW_VERSION = "sw7-img";
+self.addEventListener("message", (e) => {
+  if (e?.data?.type === "get-version") {
+    const p = e.ports?.[0];
+    if (p) p.postMessage({ swVersion: SW_VERSION });
+  }
+});
 // Take over immediately on update — otherwise the old worker keeps showing
 // notifications (without photo support) until all tabs are closed.
 self.addEventListener("install", (e) => { self.skipWaiting(); });
