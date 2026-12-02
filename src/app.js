@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v101";
+const APP_VERSION = "v103";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -318,9 +318,13 @@ function formatLoads(loads) {
     if (!it || !it.has) continue;
     const name = it.name ? `${label}: ${it.name}` : label;
     let detail = "Yes";
-    const units = Array.isArray(it.units) ? it.units.filter((u) => u && (u.v || u.u)) : [];
+    const units = Array.isArray(it.units) ? it.units.filter((u) => u && (u.v || u.u || u.h)) : [];
     if (units.length) {
-      const list = units.map((u) => `${u.v || "—"}${u.u ? " " + u.u : ""}${u.h ? " · " + u.h + " hrs/day" : ""}`.trim()).join(", ");
+      const list = units.map((u) => {
+        const size = [u.v, u.u].filter(Boolean).join(" ");
+        if (!size) return u.h ? `${u.h} hrs/day` : "—";
+        return size + (u.h ? ` · ${u.h} hrs/day` : "");
+      }).join(", ");
       detail = `${it.count || units.length} unit(s): ${list}${hrsTxt(it.hours)}`;
     }
     else if (Array.isArray(it.hp) && it.hp.length) detail = `${it.count || it.hp.length} unit(s): ${it.hp.map((h) => h + " HP").join(", ")}${hrsTxt(it.hours)}`;
@@ -1207,7 +1211,7 @@ async function boot() {
       const s = applState.items[def.key];
       const have = !!(s && s.have);
       if (def.kind === "note") { out[def.key] = { has: have }; continue; }
-      if (def.kind === "simple") { out[def.key] = { has: have, count: (s && s.count) || 0, hours: ((s && s.hours) || "").trim() }; continue; }
+      if (def.kind === "simple") { const sunits = ((s && s.units) || []).filter((u) => u && u.h).map((u) => ({ h: u.h })); out[def.key] = { has: have, count: sunits.length, units: sunits }; continue; }
       if (def.kind === "count") { out[def.key] = { has: have, count: (s && s.count) || 0 }; continue; }
       if (def.kind === "other") {
         const name = ((s && s.name) || "").trim();
@@ -1229,7 +1233,7 @@ async function boot() {
       const it = loads[def.key];
       if (!it || !it.has) continue;
       if (def.kind === "note") { n++; continue; }
-      if (def.kind === "simple") { if (it.count > 0) n++; continue; }
+      if (def.kind === "simple") { if (((it.units || []).length || it.count) > 0) n++; continue; }
       if (def.kind === "count") { if (it.count > 0) n++; continue; }
       if ((it.units || []).length) n++;
     }
@@ -1252,7 +1256,7 @@ async function boot() {
       : `<input class="sz" type="number" min="0" step="any" inputmode="decimal" data-uv="${def.key}" data-ui="${i}" value="${esc(u.v || "")}" placeholder="${def.unit === "HP" ? "HP" : "Watts"}${def.ph ? ", e.g. " + def.ph : ""}" aria-label="${esc(def.label)} size" />`;
     const unit = def.unit === "both"
       ? `<select class="un" data-uu="${def.key}" data-ui="${i}" aria-label="Unit"><option value="W"${u.u !== "HP" ? " selected" : ""}>W</option><option value="HP"${u.u === "HP" ? " selected" : ""}>HP</option></select>`
-      : `<span class="un uchip">${esc(def.unit)}</span>`;
+      : "";
     return `<div class="arow"><span class="anum">#${i + 1}</span>${size}${unit}<input class="hr" type="number" min="0" max="24" step="any" inputmode="decimal" data-uh="${def.key}" data-ui="${i}" value="${esc(u.h || "")}" placeholder="hrs/day" aria-label="Hours used per day" /><button type="button" class="rx" data-adel="${def.key}" data-ui="${i}" aria-label="Remove">✕</button></div>`;
   }
   function applItemHTML(def) {
@@ -1262,7 +1266,14 @@ async function boot() {
     if (s.have) {
       if (def.note) inner += `<p class="hint">${esc(def.note)}</p>`;
       if (def.kind === "other") inner += `<label class="fld">Please specify<input type="text" data-aname="${def.key}" value="${esc(s.name || "")}" placeholder="e.g. Air fryer" aria-label="${esc(def.label)} name" /></label>`;
-      if (def.kind === "simple") inner += `<label class="fld">How many<input type="number" data-acount="${def.key}" value="${s.count || ""}" min="1" max="100" inputmode="numeric" placeholder="e.g. 2" aria-label="How many ${esc(def.label)}" /></label><label class="fld">Hours used per day (average)<input type="number" data-ahrs="${def.key}" value="${esc(s.hours || "")}" min="0" max="24" step="any" inputmode="decimal" placeholder="e.g. 8" aria-label="Hours used per day" /></label>`;
+      if (def.kind === "simple") {
+        if (!s.units.length) s.units.push({ h: "" });
+        inner += `<div data-srows="${def.key}">` + s.units.map((u, i) => u.h
+          ? `<div class="arow"><span class="anum">#${i + 1}</span><span class="sz achip">${esc(u.h)} hrs/day</span><button type="button" class="rx" data-sdel="${def.key}" data-ui="${i}" aria-label="Remove">✕</button></div>`
+          : `<div class="arow"><span class="anum">#${i + 1}</span><input class="sz" type="number" min="0" max="24" step="any" inputmode="decimal" data-sh="${def.key}" data-ui="${i}" value="" placeholder="hrs/day" aria-label="Hours used per day" /><button type="button" class="rx" data-sdel="${def.key}" data-ui="${i}" aria-label="Remove">✕</button></div>`
+        ).join("") + `</div>`;
+        if (s.units.some((u) => u.h)) inner += `<button type="button" class="aadd" data-sadd="${def.key}">+ Add more</button>`;
+      }
       if (def.kind === "count") inner += `<label class="fld">How many ${esc(def.plural || "units")}<input type="number" data-acount="${def.key}" value="${s.count || ""}" min="1" max="100" inputmode="numeric" placeholder="e.g. 10" aria-label="${esc(def.label)} count" /></label>`;
       if (def.kind === "rows" || def.kind === "other") {
         inner += `<div data-arows="${def.key}">` + s.units.map((u, i) => applUnitHTML(def, i, u)).join("") + `</div>`
@@ -1316,7 +1327,7 @@ async function boot() {
       const s = applItem(key), def = applDef(key);
       if (!def || s.have === have) return;
       s.have = have;
-      if (have && (def.kind === "rows" || def.kind === "other") && !s.units.length) s.units.push(blankUnit(def));
+      if (have && (def.kind === "rows" || def.kind === "other" || def.kind === "simple") && !s.units.length) s.units.push(def.kind === "simple" ? { h: "" } : blankUnit(def));
       renderAppl();
       return;
     }
@@ -1325,7 +1336,7 @@ async function boot() {
     if (t.matches("[data-uh]")) { const s = applItem(t.dataset.uh); const u = s.units[+t.dataset.ui]; if (u) u.h = t.value.trim(); return; }
     if (t.matches("[data-aname]")) { applItem(t.dataset.aname).name = t.value; return; }
     if (t.matches("[data-acount]")) { applItem(t.dataset.acount).count = Math.max(0, Math.min(100, parseInt(t.value, 10) || 0)); return; }
-    if (t.matches("[data-ahrs]")) { applItem(t.dataset.ahrs).hours = t.value.trim(); return; }
+    if (t.matches("[data-sh]")) { const s = applItem(t.dataset.sh); const u = s.units[+t.dataset.ui]; if (u) u.h = t.value.trim(); return; }
     if (t.matches("[data-cname]")) { const c = applState.customs[+t.dataset.cname]; if (c) c.name = t.value; return; }
     if (t.matches("[data-cqty]")) { const c = applState.customs[+t.dataset.cqty]; if (c) c.qty = Math.max(1, Math.min(20, parseInt(t.value, 10) || 1)); return; }
     if (t.matches("[data-cval]")) { const c = applState.customs[+t.dataset.cval]; if (c) c.v = t.value.trim(); return; }
@@ -1359,6 +1370,23 @@ async function boot() {
     }
     const cdel = e.target.closest("[data-cdel]");
     if (cdel) { applState.customs.splice(+cdel.dataset.cdel, 1); renderAppl(); return; }
+    const sadd = e.target.closest("[data-sadd]");
+    if (sadd) {
+      const s = applItem(sadd.dataset.sadd);
+      if (!s.units.some((u) => !u.h)) s.units.push({ h: "" });
+      renderAppl();
+      const box = document.querySelector(`[data-srows="${sadd.dataset.sadd}"]`);
+      box?.querySelector(".arow:last-child [data-sh]")?.focus();
+      return;
+    }
+    const sdel = e.target.closest("[data-sdel]");
+    if (sdel) {
+      const s = applItem(sdel.dataset.sdel);
+      s.units.splice(+sdel.dataset.ui, 1);
+      if (!s.units.length) s.units.push({ h: "" });
+      renderAppl();
+      return;
+    }
     const st = e.target.closest("[data-astep]");
     if (st) {
       applStep = Math.max(0, Math.min(APPL_CATS.length - 1, +st.dataset.astep));
@@ -1367,9 +1395,26 @@ async function boot() {
     }
   }
   renderLoads();
+  function applCommit(key) {
+    const s = applItem(key);
+    const last = s.units[s.units.length - 1];
+    if (!last || !last.h) return; // empty input — nothing to commit yet
+    s.units.push({ h: "" });
+    renderAppl();
+    const box = document.querySelector(`[data-srows="${key}"]`);
+    box?.lastElementChild?.querySelector("[data-sh]")?.focus();
+  }
+  function applKeydown(e) {
+    if (e.key !== "Enter") return;
+    const t = e.target.closest?.("[data-sh]");
+    if (!t) return;
+    e.preventDefault();
+    applCommit(t.dataset.sh);
+  }
   $("applDialogEl")?.addEventListener("change", applChanged);
   $("applDialogEl")?.addEventListener("input", applChanged);
   $("applDialogEl")?.addEventListener("click", applClicked);
+  $("applDialogEl")?.addEventListener("keydown", applKeydown);
   on("applCloseBtn", closeApplDialog);
   on("applBackBtn", () => { if (applStep > 0) { applStep--; renderAppl(); } });
   on("applNextBtn", () => { if (applStep < APPL_CATS.length - 1) { applStep++; renderAppl(); } else closeApplDialog(); });
