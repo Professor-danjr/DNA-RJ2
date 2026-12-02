@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v98";
+const APP_VERSION = "v101";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -296,24 +296,42 @@ function quoteSummary(q) {
   return (q.details || "").slice(0, 90);
 }
 
-const LOAD_LABELS = { ac: "Air conditioner", fridge: "Refrigerator", led: "LED lights", outdoor: "Outdoor lights", ceilingfan: "Ceiling fans", indfan: "Industrial fans", tv: "TV", speakers: "Speakers", microwave: "Microwave", cooker: "Induction cooker", ricecooker: "Rice cooker", heater: "Water heater", shower: "Electric shower heater", kettle: "Electric kettle", oven: "Oven", pump: "Water pump", booster: "Booster pump", washer: "Washing machine", dryer: "Dryer", iron: "Iron" };
+const LOAD_LABELS = {
+  ac: "Air conditioner", fridge: "Refrigerator",
+  ricecooker: "Rice cooker", cooker: "Induction cooker", microwave: "Microwave", kettle: "Electric kettle", dispenser: "Water dispenser",
+  evcharger: "EV Charger", shower: "Electric shower heater", oven: "Oven", heater: "Water heater",
+  ceilingfan: "Standard fan", indfan: "Industrial fan",
+  pump: "Water pump", booster: "Booster pump",
+  tv: "TV", speakers: "Speaker",
+  washer: "Washing machine", autowasher: "Automatic washing machine", dryer: "Dryer", vacuum: "Vacuum", steam: "Steam cleaner", pressure: "Pressure washer",
+  stdlights: "Standard lights",
+  kitchen_other: "Kitchen others", high_other: "High-powered others", clean_other: "Cleaning others", light_other: "Lighting others",
+  // Legacy keys (older saved quotes still render):
+  led: "LED lights", outdoor: "Outdoor lights", iron: "Iron",
+};
 function formatLoads(loads) {
-  if (!loads || typeof loads !== "object") return "—";
+  if (!loads || typeof loads !== "object") return "None listed (optional).";
   const rows = [];
+  const hrsTxt = (h) => (h ? ` · ${h} hrs/day` : "");
   for (const [key, label] of Object.entries(LOAD_LABELS)) {
     const it = loads[key];
     if (!it || !it.has) continue;
+    const name = it.name ? `${label}: ${it.name}` : label;
     let detail = "Yes";
-    if (Array.isArray(it.hp) && it.hp.length) detail = `${it.count || it.hp.length} unit(s): ${it.hp.map((h) => h + " HP").join(", ")}`;
-    else if (Array.isArray(it.watts) && it.watts.length) detail = `${it.count || it.watts.length} unit(s): ${it.watts.map((w) => w + " W").join(", ")}`;
-    else if (Array.isArray(it.units) && it.units.length) detail = it.units.map((u) => `${u.v} ${u.u}`).join(", ");
-    else if (it.count) detail = `${it.count} unit(s)`;
-    rows.push(`<div class="kv"><b>${esc(label)}</b><span>${esc(detail)}</span></div>`);
+    const units = Array.isArray(it.units) ? it.units.filter((u) => u && (u.v || u.u)) : [];
+    if (units.length) {
+      const list = units.map((u) => `${u.v || "—"}${u.u ? " " + u.u : ""}${u.h ? " · " + u.h + " hrs/day" : ""}`.trim()).join(", ");
+      detail = `${it.count || units.length} unit(s): ${list}${hrsTxt(it.hours)}`;
+    }
+    else if (Array.isArray(it.hp) && it.hp.length) detail = `${it.count || it.hp.length} unit(s): ${it.hp.map((h) => h + " HP").join(", ")}${hrsTxt(it.hours)}`;
+    else if (Array.isArray(it.watts) && it.watts.length) detail = `${it.count || it.watts.length} unit(s): ${it.watts.map((w) => w + " W").join(", ")}${hrsTxt(it.hours)}`;
+    else if (it.count) detail = `${it.count} unit(s)${hrsTxt(it.hours)}`;
+    rows.push(`<div class="kv"><b>${esc(name)}</b><span>${esc(detail)}</span></div>`);
   }
   if (Array.isArray(loads.custom)) {
     for (const c of loads.custom) {
       if (!c || (!c.name && !c.v)) continue;
-      rows.push(`<div class="kv"><b>${esc(c.name || "Custom appliance")}</b><span>${esc(`${c.qty || 1} unit(s)${c.v ? ": " + c.v + " " + (c.u || "W") : ""}`)}</span></div>`);
+      rows.push(`<div class="kv"><b>${esc(c.name || "Custom appliance")}</b><span>${esc(`${c.qty || 1} unit(s)${c.v ? ": " + c.v + " " + (c.u || "W") : ""}${c.h ? " · " + c.h + " hrs/day" : ""}`)}</span></div>`);
     }
   }
   return rows.length ? rows.join("") : "None listed (optional).";
@@ -1120,133 +1138,241 @@ async function boot() {
     finally { if (btn) btn.disabled = false; paintPushToggle(); }
   });
 
-  // ---- Detailed quote form: categorized appliance loads ----
+  // ---- Appliances dialog: 9-step pop-up (Cooling → … → Others) ----
   const qv = (id) => ($(id)?.value || "").trim();
-  const qYes = (key) => document.querySelector(`input[name="q_${key}"]:checked`)?.value === "yes";
-  // type: hp = per-unit HP | w = per-unit watts | hpw = value + HP/W unit | note = info only
-  const LOAD_CATS = [
-    { title: "Cooling", items: [
-      { key: "ac", label: "Air conditioner", plural: "AC units", type: "hp", ph: "1.5" },
-      { key: "fridge", label: "Refrigerator", plural: "refrigerators", type: "hpw", ph: "150" },
-    ] },
-    { title: "Lighting", items: [
-      { key: "led", label: "LED lights", plural: "LED lights", type: "w", ph: "9" },
-      { key: "outdoor", label: "Outdoor lights", plural: "outdoor lights", type: "w", ph: "30" },
-    ] },
-    { title: "Ventilation", items: [
-      { key: "ceilingfan", label: "Ceiling fans", plural: "ceiling fans", type: "w", ph: "75" },
-      { key: "indfan", label: "Industrial fans", plural: "industrial fans", type: "w", ph: "200" },
-    ] },
-    { title: "Entertainment", items: [
-      { key: "tv", label: "TV", plural: "TVs", type: "w", ph: "150" },
-      { key: "speakers", label: "Speakers", plural: "speaker sets", type: "w", ph: "100" },
-    ] },
-    { title: "Kitchen appliances", items: [
-      { key: "microwave", label: "Microwave", plural: "microwaves", type: "w", ph: "1000" },
-      { key: "cooker", label: "Induction cooker", plural: "induction cookers", type: "w", ph: "2000" },
-      { key: "ricecooker", label: "Rice cooker", plural: "rice cookers", type: "w", ph: "500" },
-    ] },
-    { title: "High-power appliances", items: [
-      { key: "heater", label: "Water heater", plural: "", type: "note", note: "Note: Water heaters draw very high power — we will separate it in the solar system: it goes directly to the grid side." },
-      { key: "shower", label: "Electric shower heater", plural: "shower heaters", type: "w", ph: "3500", note: "Note: Electric shower heaters draw very high power while in use — we will separate it in the solar system: it goes directly to the grid side." },
-      { key: "kettle", label: "Electric kettle", plural: "kettles", type: "w", ph: "1500" },
-      { key: "oven", label: "Oven", plural: "ovens", type: "w", ph: "2000" },
-    ] },
-    { title: "Water systems", items: [
-      { key: "pump", label: "Water pump", plural: "pumps", type: "hp", ph: "1" },
-      { key: "booster", label: "Booster pump", plural: "booster pumps", type: "hp", ph: "1" },
-    ] },
-    { title: "Others", items: [
-      { key: "washer", label: "Washing machine", plural: "washing machines", type: "w", ph: "500" },
-      { key: "dryer", label: "Dryer", plural: "dryers", type: "w", ph: "2000" },
-      { key: "iron", label: "Iron", plural: "irons", type: "w", ph: "1000" },
-    ] },
+  const AC_SIZES = ["0.75", "1", "1.5", "2.0", "2.5", "3.0", "4.0", "5.0"];
+  const PUMP_SIZES = ["0.5", "0.75", "1", "1.5", "2", "3", "5"];
+  const PRESSURE_SIZES = ["1", "1.5", "2", "2.5", "3"];
+  // kind: rows (None/I have + unit rows) | count (None/I have + how many) | note (None/I have + note) | other (None/I have + name + unit rows)
+  const APPL_CATS = [
+    { id: "cooling", title: "Cooling", sub: "Aircon and refrigerator — usually the biggest daytime loads." },
+    { id: "kitchen", title: "Kitchen", sub: "Rice cooker, induction, microwave, kettle, dispenser." },
+    { id: "high", title: "High-Powered", sub: "Heavy loads — some may need to go directly to the grid side." },
+    { id: "vent", title: "Ventilation", sub: "Fans that run many hours a day." },
+    { id: "water", title: "Water Systems", sub: "Pumps, sized in HP." },
+    { id: "ent", title: "Entertainment", sub: "TV and speakers." },
+    { id: "clean", title: "Cleaning", sub: "Laundry and cleaning equipment." },
+    { id: "light", title: "Lighting", sub: "How many lights do you have?" },
+    { id: "others", title: "Other Appliances", sub: "Anything not listed — add it here with size and hours." },
   ];
-  const LOAD_ITEMS = LOAD_CATS.flatMap((c) => c.items);
-  function loadRowHTML(item, i) {
-    if (item.type === "hp") return `<label class="loadrow"><span>#${i}</span><input type="number" min="0" step="any" inputmode="decimal" placeholder="HP, e.g. ${item.ph}" aria-label="${item.label} ${i} HP" /></label>`;
-    if (item.type === "w") return `<label class="loadrow"><span>#${i}</span><input type="number" min="0" step="any" inputmode="numeric" placeholder="Watts, e.g. ${item.ph}" aria-label="${item.label} ${i} watts" /></label>`;
-    if (item.type === "hpw") return `<div class="loadrow"><span>#${i}</span><input type="text" inputmode="decimal" placeholder="e.g. ${item.ph}" aria-label="${item.label} ${i} size" /><select aria-label="${item.label} ${i} unit"><option value="W" selected>W</option><option value="HP">HP</option></select></div>`;
-    return "";
+  const APPL_DEFS = [
+    // 1 Cooling
+    { key: "ac", cats: ["cooling"], label: "Air conditioner", kind: "rows", size: "preset", sizes: AC_SIZES, unit: "HP" },
+    { key: "fridge", cats: ["cooling"], label: "Refrigerator", kind: "simple", plural: "refrigerators" },
+    // 2 Kitchen (radio None/I have → rows + Add more)
+    { key: "ricecooker", cats: ["kitchen"], label: "Rice cooker", kind: "simple", plural: "rice cookers" },
+    { key: "cooker", cats: ["kitchen"], label: "Induction cooker", kind: "simple", plural: "induction cookers" },
+    { key: "microwave", cats: ["kitchen"], label: "Microwave", kind: "simple", plural: "microwaves" },
+    { key: "kettle", cats: ["kitchen", "high"], label: "Electric kettle", kind: "simple", plural: "electric kettles" },
+    { key: "dispenser", cats: ["kitchen"], label: "Water dispenser", kind: "simple", plural: "water dispensers" },
+    { key: "kitchen_other", cats: ["kitchen"], label: "Others", kind: "other", size: "number", unit: "both" },
+    // 3 High-powered (radio; notes show when I have)
+    { key: "evcharger", cats: ["high"], label: "EV Charger", kind: "rows", size: "number", unit: "both", ph: "7000", note: "Note: EV chargers draw very high power — tell us your charger rating and usual charging hours so we can plan whether it stays on solar or goes directly to the grid side." },
+    { key: "shower", cats: ["high"], label: "Shower heater", kind: "simple", plural: "shower heaters", note: "Note: Electric shower heaters draw very high power while in use — we will separate it in the solar system: it goes directly to the grid side." },
+    { key: "oven", cats: ["high"], label: "Oven", kind: "simple", plural: "ovens" },
+    { key: "heater", cats: ["high"], label: "Water heater", kind: "note", note: "Note: Water heaters draw very high power — we will separate it in the solar system: it goes directly to the grid side." },
+    { key: "high_other", cats: ["high"], label: "Others", kind: "other", size: "number", unit: "both" },
+    // 4 Ventilation
+    { key: "ceilingfan", cats: ["vent"], label: "Standard fan", kind: "simple", plural: "standard fans" },
+    { key: "indfan", cats: ["vent"], label: "Industrial fan", kind: "simple", plural: "industrial fans" },
+    // 5 Water systems (HP dropdown per unit)
+    { key: "pump", cats: ["water"], label: "Water pump", kind: "rows", size: "preset", sizes: PUMP_SIZES, unit: "HP" },
+    { key: "booster", cats: ["water"], label: "Booster pump", kind: "rows", size: "preset", sizes: PUMP_SIZES, unit: "HP" },
+    // 6 Entertainment
+    { key: "tv", cats: ["ent"], label: "TV", kind: "simple", plural: "TVs" },
+    { key: "speakers", cats: ["ent"], label: "Speaker", kind: "simple", plural: "speakers" },
+    // 7 Cleaning
+    { key: "washer", cats: ["clean"], label: "Washing machine", kind: "simple", plural: "washing machines" },
+    { key: "autowasher", cats: ["clean"], label: "Automatic washing machine", kind: "simple", plural: "automatic washing machines" },
+    { key: "dryer", cats: ["clean"], label: "Dryer", kind: "simple", plural: "dryers" },
+    { key: "vacuum", cats: ["clean"], label: "Vacuum", kind: "rows", size: "number", unit: "both", ph: "1200" },
+    { key: "steam", cats: ["clean"], label: "Steam cleaner", kind: "simple", plural: "steam cleaners" },
+    { key: "pressure", cats: ["clean"], label: "Pressure washer", kind: "rows", size: "preset", sizes: PRESSURE_SIZES, unit: "HP" },
+    { key: "clean_other", cats: ["clean"], label: "Others", kind: "other", size: "number", unit: "both" },
+    // 8 Lighting
+    { key: "stdlights", cats: ["light"], label: "Standard lights", kind: "count", plural: "lights" },
+    { key: "light_other", cats: ["light"], label: "Others", kind: "other", size: "number", unit: "both" },
+  ];
+  function freshApplState() { return { items: {}, customs: [] }; }
+  let applState = freshApplState();
+  let applStep = 0;
+  function applItem(key) {
+    return applState.items[key] || (applState.items[key] = { have: false, units: [], count: 0, name: "", hours: "" });
   }
-  function renderLoads() {
-    const ctn = $("qLoadsCtn"); if (!ctn) return;
-    ctn.innerHTML = LOAD_CATS.map((c) => `<div class="loadcat">${c.title}</div>` + c.items.map((it) => `
-      <div class="loadq">${it.label}
-        <div class="yn" role="radiogroup" aria-label="${it.label}"><label><input type="radio" name="q_${it.key}" value="yes" /> Yes</label><label><input type="radio" name="q_${it.key}" value="no" checked /> No</label></div>
-        ${it.type === "note"
-          ? `<p class="hint" id="q_${it.key}Note" hidden>${it.note}</p>`
-          : `<div id="q_${it.key}Block" hidden>
-              <label class="fld">Number of ${it.plural}<input type="number" id="q_${it.key}Count" min="1" max="20" inputmode="numeric" placeholder="e.g. 1" /></label>
-              <div id="q_${it.key}Rows"></div>
-            </div>${it.note ? `<p class="hint" id="q_${it.key}Note" hidden>${it.note}</p>` : ""}`}
-      </div>`).join("")).join("")
-    + `<div class="loadcat">Custom appliances</div>`
-    + `<p class="hint">Not on the list? Add your own appliance below — same process: name, how many, and HP or Wattage.</p>`
-    + `<div id="qCustomRows"></div>`
-    + `<div class="row"><button type="button" id="qCustomAddBtn">+ Add appliance</button></div>`;
-  }
-  function customRowHTML() {
-    return `<div class="loadrow customrow">`
-      + `<input type="text" class="cq-name" placeholder="Appliance name, e.g. Air fryer" aria-label="Custom appliance name" />`
-      + `<input type="number" class="cq-qty" min="1" max="20" inputmode="numeric" placeholder="Qty" aria-label="Quantity" value="1" />`
-      + `<input type="text" class="cq-val" inputmode="decimal" placeholder="e.g. 150" aria-label="HP or wattage value" />`
-      + `<select class="cq-unit" aria-label="Unit"><option value="W" selected>W</option><option value="HP">HP</option></select>`
-      + `<button type="button" class="cq-del" aria-label="Remove appliance">✕</button></div>`;
-  }
+  function applDef(key) { return APPL_DEFS.find((d) => d.key === key); }
+  function blankUnit(def) { return { v: "", u: def.unit === "HP" ? "HP" : "W", h: "" }; }
   function collectLoads() {
     const out = {};
-    for (const it of LOAD_ITEMS) {
-      const has = qYes(it.key);
-      if (it.type === "note") { out[it.key] = { has }; continue; }
-      const count = parseInt(qv(`q_${it.key}Count`), 10) || 0;
-      if (it.type === "hpw") {
-        out[it.key] = { has, count, units: [...document.querySelectorAll(`#q_${it.key}Rows .loadrow`)]
-          .map((r) => ({ v: (r.querySelector("input")?.value || "").trim(), u: r.querySelector("select")?.value || "W" }))
-          .filter((x) => x.v) };
-      } else {
-        out[it.key] = { has, count, [it.type === "hp" ? "hp" : "watts"]:
-          [...document.querySelectorAll(`#q_${it.key}Rows input`)].map((i) => i.value.trim()).filter(Boolean) };
+    for (const def of APPL_DEFS) {
+      const s = applState.items[def.key];
+      const have = !!(s && s.have);
+      if (def.kind === "note") { out[def.key] = { has: have }; continue; }
+      if (def.kind === "simple") { out[def.key] = { has: have, count: (s && s.count) || 0, hours: ((s && s.hours) || "").trim() }; continue; }
+      if (def.kind === "count") { out[def.key] = { has: have, count: (s && s.count) || 0 }; continue; }
+      if (def.kind === "other") {
+        const name = ((s && s.name) || "").trim();
+        const units = ((s && s.units) || []).filter((u) => u && u.v);
+        out[def.key] = { has: have && !!name, name, units };
+        continue;
       }
+      const units = ((s && s.units) || []).filter((u) => u && u.v);
+      out[def.key] = { has: have, count: units.length, units };
     }
-    out.custom = [...document.querySelectorAll(`#qCustomRows .customrow`)].map((r) => ({
-      name: (r.querySelector(".cq-name")?.value || "").trim(),
-      qty: Math.max(1, Math.min(20, parseInt(r.querySelector(".cq-qty")?.value, 10) || 1)),
-      v: (r.querySelector(".cq-val")?.value || "").trim(),
-      u: r.querySelector(".cq-unit")?.value || "W",
-    })).filter((c) => c.name || c.v);
+    out.custom = (applState.customs || [])
+      .map((c) => ({ name: (c.name || "").trim(), qty: Math.max(1, Math.min(20, c.qty || 1)), v: (c.v || "").trim(), u: c.u || "W", h: c.h || "" }))
+      .filter((c) => c.name || c.v);
     return out;
   }
-  renderLoads();
-  const handleLoads = (e) => {
-    const t = e.target;
-    if (t.matches('input[type="radio"][name^="q_"]')) {
-      const key = t.name.slice(2), on = t.value === "yes";
-      const block = $(`q_${key}Block`), note = $(`q_${key}Note`);
-      if (block) block.hidden = !on;
-      if (note) note.hidden = !on;
-    } else if (t.matches('input[type="number"][id^="q_"][id$="Count"]')) {
-      const key = t.id.slice(2, -5);
-      const item = LOAD_ITEMS.find((x) => x.key === key);
-      const box = $(`q_${key}Rows`);
-      if (item && box) {
-        const n = Math.max(0, Math.min(20, parseInt(t.value, 10) || 0));
-        let h = "";
-        for (let i = 1; i <= n; i++) h += loadRowHTML(item, i);
-        box.innerHTML = h;
+  function applSelectedCount(loads) {
+    let n = 0;
+    for (const def of APPL_DEFS) {
+      const it = loads[def.key];
+      if (!it || !it.has) continue;
+      if (def.kind === "note") { n++; continue; }
+      if (def.kind === "simple") { if (it.count > 0) n++; continue; }
+      if (def.kind === "count") { if (it.count > 0) n++; continue; }
+      if ((it.units || []).length) n++;
+    }
+    n += (loads.custom || []).length;
+    return n;
+  }
+  // Step 3 summary: compact list + button that opens the dialog.
+  function renderLoads() {
+    const ctn = $("qLoadsCtn"); if (!ctn) return;
+    const loads = collectLoads();
+    const n = applSelectedCount(loads);
+    ctn.innerHTML = `<button type="button" class="applopen" id="applOpenBtn">${n ? `🛠 ${n} appliance${n > 1 ? "s" : ""} selected — tap to edit` : "🛠 Select appliances — tap to start"}</button>`
+      + (n ? `<div class="tdet" id="applSummaryEl">${formatLoads(loads)}</div>`
+        : `<p class="hint">9 quick steps: Cooling → Kitchen → High-Powered → Ventilation → Water → Entertainment → Cleaning → Lighting → Others. Sizes plus hours per day — it helps us size your system right.</p>`);
+    $("applOpenBtn")?.addEventListener("click", openApplDialog);
+  }
+  function applUnitHTML(def, i, u) {
+    const size = def.size === "preset"
+      ? `<select class="sz" data-uv="${def.key}" data-ui="${i}" aria-label="${esc(def.label)} size"><option value="">HP…</option>${def.sizes.map((z) => `<option value="${z}"${u.v === z ? " selected" : ""}>${z} HP</option>`).join("")}</select>`
+      : `<input class="sz" type="number" min="0" step="any" inputmode="decimal" data-uv="${def.key}" data-ui="${i}" value="${esc(u.v || "")}" placeholder="${def.unit === "HP" ? "HP" : "Watts"}${def.ph ? ", e.g. " + def.ph : ""}" aria-label="${esc(def.label)} size" />`;
+    const unit = def.unit === "both"
+      ? `<select class="un" data-uu="${def.key}" data-ui="${i}" aria-label="Unit"><option value="W"${u.u !== "HP" ? " selected" : ""}>W</option><option value="HP"${u.u === "HP" ? " selected" : ""}>HP</option></select>`
+      : `<span class="un uchip">${esc(def.unit)}</span>`;
+    return `<div class="arow"><span class="anum">#${i + 1}</span>${size}${unit}<input class="hr" type="number" min="0" max="24" step="any" inputmode="decimal" data-uh="${def.key}" data-ui="${i}" value="${esc(u.h || "")}" placeholder="hrs/day" aria-label="Hours used per day" /><button type="button" class="rx" data-adel="${def.key}" data-ui="${i}" aria-label="Remove">✕</button></div>`;
+  }
+  function applItemHTML(def) {
+    const s = applItem(def.key);
+    const seg = `<div class="aseg" role="radiogroup" aria-label="${esc(def.label)}"><label class="${!s.have ? "on" : ""}"><input type="radio" name="a_${def.key}" value="no"${!s.have ? " checked" : ""} /> None</label><label class="${s.have ? "on" : ""}"><input type="radio" name="a_${def.key}" value="yes"${s.have ? " checked" : ""} /> I have</label></div>`;
+    let inner = "";
+    if (s.have) {
+      if (def.note) inner += `<p class="hint">${esc(def.note)}</p>`;
+      if (def.kind === "other") inner += `<label class="fld">Please specify<input type="text" data-aname="${def.key}" value="${esc(s.name || "")}" placeholder="e.g. Air fryer" aria-label="${esc(def.label)} name" /></label>`;
+      if (def.kind === "simple") inner += `<label class="fld">How many<input type="number" data-acount="${def.key}" value="${s.count || ""}" min="1" max="100" inputmode="numeric" placeholder="e.g. 2" aria-label="How many ${esc(def.label)}" /></label><label class="fld">Hours used per day (average)<input type="number" data-ahrs="${def.key}" value="${esc(s.hours || "")}" min="0" max="24" step="any" inputmode="decimal" placeholder="e.g. 8" aria-label="Hours used per day" /></label>`;
+      if (def.kind === "count") inner += `<label class="fld">How many ${esc(def.plural || "units")}<input type="number" data-acount="${def.key}" value="${s.count || ""}" min="1" max="100" inputmode="numeric" placeholder="e.g. 10" aria-label="${esc(def.label)} count" /></label>`;
+      if (def.kind === "rows" || def.kind === "other") {
+        inner += `<div data-arows="${def.key}">` + s.units.map((u, i) => applUnitHTML(def, i, u)).join("") + `</div>`
+          + `<button type="button" class="aadd" data-aadd="${def.key}">+ Add${s.units.length ? " more" : ""}</button>`;
       }
     }
-  };
-  $("qLoadsCtn")?.addEventListener("change", handleLoads);
-  $("qLoadsCtn")?.addEventListener("input", handleLoads);
-  $("qLoadsCtn")?.addEventListener("click", (e) => {
-    if (e.target.closest("#qCustomAddBtn")) {
-      const box = $("qCustomRows");
-      if (box) { box.insertAdjacentHTML("beforeend", customRowHTML()); box.lastElementChild?.querySelector(".cq-name")?.focus(); }
-    } else if (e.target.closest(".cq-del")) {
-      e.target.closest(".customrow")?.remove();
+    return `<div class="aitem" data-aitem="${def.key}"><div class="alabel">${esc(def.label)}</div>${seg}${inner}</div>`;
+  }
+  function applCustomHTML() {
+    const rows = applState.customs.map((c, i) => `
+      <div class="acustom" data-acustom="${i}">
+        <div class="arow"><input class="sz" type="text" data-cname="${i}" value="${esc(c.name || "")}" placeholder="Appliance, e.g. Air fryer" aria-label="Custom appliance name" /><input class="un" type="number" data-cqty="${i}" value="${esc(String(c.qty || 1))}" min="1" max="20" inputmode="numeric" aria-label="Quantity" /><button type="button" class="rx" data-cdel="${i}" aria-label="Remove appliance">✕</button></div>
+        <div class="arow"><input class="sz" type="number" min="0" step="any" inputmode="decimal" data-cval="${i}" value="${esc(c.v || "")}" placeholder="HP or watts, e.g. 150" aria-label="HP or wattage value" /><select class="un" data-cunit="${i}" aria-label="Unit"><option value="W"${c.u !== "HP" ? " selected" : ""}>W</option><option value="HP"${c.u === "HP" ? " selected" : ""}>HP</option></select><input class="hr" type="number" min="0" max="24" step="any" inputmode="decimal" data-chrs="${i}" value="${esc(c.h || "")}" placeholder="hrs/day" aria-label="Hours used per day" /></div>
+      </div>`).join("");
+    return `<div class="aitem"><div class="alabel">Custom appliances</div>${rows}<button type="button" class="aadd" data-cadd="1">+ Add appliance</button></div>`;
+  }
+  function renderAppl() {
+    const cat = APPL_CATS[applStep];
+    const stepEl = $("applStepEl");
+    if (stepEl) stepEl.textContent = `Step ${applStep + 1} of ${APPL_CATS.length} · ${cat.title}`;
+    const segs = $("applStepsEl");
+    if (segs) segs.innerHTML = APPL_CATS.map((c, i) => `<button type="button" data-astep="${i}" class="${i < applStep ? "done" : ""}${i === applStep ? " cur" : ""}" aria-label="${esc(c.title)}" role="tab" aria-selected="${i === applStep}"></button>`).join("");
+    const body = $("applBodyEl");
+    if (body) {
+      const defs = APPL_DEFS.filter((d) => (d.cats || []).includes(cat.id));
+      body.innerHTML = `<p class="hint">${esc(cat.sub)}</p>` + defs.map(applItemHTML).join("") + (cat.id === "others" ? applCustomHTML() : "");
     }
-  });
+    const nx = $("applNextBtn");
+    if (nx) nx.textContent = applStep === APPL_CATS.length - 1 ? "Done ✓" : "Next ›";
+    const bk = $("applBackBtn");
+    if (bk) bk.style.visibility = applStep === 0 ? "hidden" : "";
+  }
+  function openApplDialog() {
+    renderAppl();
+    const d = $("applDialogEl"); if (d) d.hidden = false;
+  }
+  function closeApplDialog() {
+    const d = $("applDialogEl"); if (d) d.hidden = true;
+    renderLoads();
+  }
+  function resetAppliances() {
+    applState = freshApplState(); applStep = 0;
+    renderLoads();
+  }
+  // Live state updates (no re-render while typing, so focus is never lost).
+  // Structural changes (None/I have, Add/Remove) re-render the step.
+  function applChanged(e) {
+    const t = e.target;
+    if (t.matches('input[type="radio"][name^="a_"]')) {
+      const key = t.name.slice(2), have = t.value === "yes";
+      const s = applItem(key), def = applDef(key);
+      if (!def || s.have === have) return;
+      s.have = have;
+      if (have && (def.kind === "rows" || def.kind === "other") && !s.units.length) s.units.push(blankUnit(def));
+      renderAppl();
+      return;
+    }
+    if (t.matches("[data-uv]")) { const s = applItem(t.dataset.uv); const u = s.units[+t.dataset.ui]; if (u) u.v = t.value.trim(); return; }
+    if (t.matches("[data-uu]")) { const s = applItem(t.dataset.uu); const u = s.units[+t.dataset.ui]; if (u) u.u = t.value; return; }
+    if (t.matches("[data-uh]")) { const s = applItem(t.dataset.uh); const u = s.units[+t.dataset.ui]; if (u) u.h = t.value.trim(); return; }
+    if (t.matches("[data-aname]")) { applItem(t.dataset.aname).name = t.value; return; }
+    if (t.matches("[data-acount]")) { applItem(t.dataset.acount).count = Math.max(0, Math.min(100, parseInt(t.value, 10) || 0)); return; }
+    if (t.matches("[data-ahrs]")) { applItem(t.dataset.ahrs).hours = t.value.trim(); return; }
+    if (t.matches("[data-cname]")) { const c = applState.customs[+t.dataset.cname]; if (c) c.name = t.value; return; }
+    if (t.matches("[data-cqty]")) { const c = applState.customs[+t.dataset.cqty]; if (c) c.qty = Math.max(1, Math.min(20, parseInt(t.value, 10) || 1)); return; }
+    if (t.matches("[data-cval]")) { const c = applState.customs[+t.dataset.cval]; if (c) c.v = t.value.trim(); return; }
+    if (t.matches("[data-cunit]")) { const c = applState.customs[+t.dataset.cunit]; if (c) c.u = t.value; return; }
+    if (t.matches("[data-chrs]")) { const c = applState.customs[+t.dataset.chrs]; if (c) c.h = t.value.trim(); return; }
+  }
+  function applClicked(e) {
+    const add = e.target.closest("[data-aadd]");
+    if (add) {
+      const def = applDef(add.dataset.aadd); if (!def) return;
+      const s = applItem(def.key); s.units.push(blankUnit(def)); s.have = true;
+      renderAppl();
+      const box = document.querySelector(`[data-arows="${def.key}"]`);
+      box?.lastElementChild?.querySelector(".sz")?.focus();
+      return;
+    }
+    const del = e.target.closest("[data-adel]");
+    if (del) {
+      const s = applItem(del.dataset.adel);
+      s.units.splice(+del.dataset.ui, 1);
+      renderAppl();
+      return;
+    }
+    const cadd = e.target.closest("[data-cadd]");
+    if (cadd) {
+      applState.customs.push({ name: "", qty: 1, v: "", u: "W", h: "" });
+      renderAppl();
+      const rows = document.querySelectorAll("#applBodyEl [data-acustom]");
+      rows[rows.length - 1]?.querySelector("[data-cname]")?.focus();
+      return;
+    }
+    const cdel = e.target.closest("[data-cdel]");
+    if (cdel) { applState.customs.splice(+cdel.dataset.cdel, 1); renderAppl(); return; }
+    const st = e.target.closest("[data-astep]");
+    if (st) {
+      applStep = Math.max(0, Math.min(APPL_CATS.length - 1, +st.dataset.astep));
+      renderAppl();
+      document.querySelector("#applDialogEl .certcard")?.scrollTo(0, 0);
+    }
+  }
+  renderLoads();
+  $("applDialogEl")?.addEventListener("change", applChanged);
+  $("applDialogEl")?.addEventListener("input", applChanged);
+  $("applDialogEl")?.addEventListener("click", applClicked);
+  on("applCloseBtn", closeApplDialog);
+  on("applBackBtn", () => { if (applStep > 0) { applStep--; renderAppl(); } });
+  on("applNextBtn", () => { if (applStep < APPL_CATS.length - 1) { applStep++; renderAppl(); } else closeApplDialog(); });
   $("qFloors")?.addEventListener("change", () => {
     const w = $("qFloorsOtherWrap"); if (w) w.hidden = $("qFloors")?.value !== "Other";
   });
@@ -1360,7 +1486,11 @@ async function boot() {
     n = Math.max(1, Math.min(4, n));
     if (n > quoteStep) {
       const bad = quoteFirstBad(n);
-      if (bad) { quoteFlagStep(bad); return; }
+      if (bad) {
+        const missing = bad === 1 ? quoteMissingStep1() : quoteMissingStep2().bad;
+        log("quote: next blocked — kulang sa step " + bad + " (" + missing.join(", ") + ").");
+        quoteFlagStep(bad); return;
+      }
     }
     quoteShowBillErr(false);
     // Clear any manual step-2 error spans on successful navigation.
@@ -1407,12 +1537,13 @@ async function boot() {
   });
   if (quoteForm) quoteForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    log("quote: submit tapped.");
     // Full validation: kulang sa step 1 o 2 → automatic na lilipat sa step
     // ng unang blank field at ifo-focus ito (kahit Enter submission pa).
     const m1 = quoteMissingStep1();
-    if (m1.length) { quoteFlagStep(1); return; }
+    if (m1.length) { log("quote: kulang sa step 1 — " + m1.join(", ") + "."); quoteFlagStep(1); return; }
     const st2 = quoteMissingStep2();
-    if (st2.bad.length) { quoteFlagStep(2); return; }
+    if (st2.bad.length) { log("quote: kulang sa step 2 — " + st2.bad.join(", ") + "."); quoteFlagStep(2); return; }
     quoteShowBillErr(false);
     const btn = $("quoteSubmitBtn");
     // Modern non-cancelable submit progress: staged bar until fully submitted
@@ -1459,7 +1590,7 @@ async function boot() {
       if (billImg) checkPhotoPublic(billImg);
       notifyPushServer("quote", "📋 Bagong quote request", `${form.fullName} · ${form.mobile}${form.email ? " · " + form.email : ""}`, billImg);
       quoteForm.reset();
-      renderLoads();
+      resetAppliances();
       quoteShowBillErr(false);
       document.querySelectorAll("#quoteForm .error-msg").forEach((e) => { e.style.display = ""; });
       showQuoteStep(1);

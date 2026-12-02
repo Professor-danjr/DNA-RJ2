@@ -384,3 +384,29 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 /* Client warranty countdown (Track tab → My warranties): big live numbers. */
 .wcount { margin-top: 6px; font-size: 0.9rem; }
 .wcount .cd, .wrow .cd { font-variant-numeric: tabular-nums; font-weight: 700; color: #7bed9f; }
+
+/* Appliances 9-step dialog */
+.applopen { width: 100%; margin-top: 10px; border-style: dashed; border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.appltop { display: flex; align-items: flex-start; gap: 10px; }
+.appltop > div { flex: 1; min-width: 0; }
+.appltop h3 { margin: 0; font-size: 1rem; }
+.asteps { display: flex; gap: 5px; margin: 12px 0 4px; }
+.asteps button { flex: 1; min-width: 0; height: 8px; padding: 0; border-radius: 99px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); cursor: pointer; }
+.asteps button.done { background: var(--accent); border-color: var(--accent); }
+.asteps button.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: rgba(255, 255, 255, 0.08); }
+.aitem { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.alabel { font-weight: 800; font-size: 0.95rem; }
+.aseg { display: flex; gap: 8px; margin-top: 8px; }
+.aseg label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: var(--sub); font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+.aseg label.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.aseg input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
+.arow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.arow .sz { flex: 1; min-width: 0; box-sizing: border-box; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }
+.arow select.sz option, .arow select.un option { background: #17171c; }
+.arow .un { flex: 0 0 64px; box-sizing: border-box; padding: 10px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }
+.arow .uchip { border-style: dashed; color: var(--sub); font-weight: 700; text-align: center; font-size: 0.85rem; }
+.arow .hr { flex: 0 0 78px; min-width: 0; box-sizing: border-box; padding: 10px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }
+.arow .rx { flex: 0 0 40px; padding: 10px 0; border-radius: 12px; }
+.arow .anum { flex: 0 0 28px; color: var(--sub); font-size: 0.8rem; }
+.aadd { margin-top: 8px; width: 100%; border-style: dashed; }
+.acustom { margin-top: 10px; padding: 10px 10px 2px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.02); }
