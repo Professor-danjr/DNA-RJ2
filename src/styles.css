@@ -338,10 +338,33 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 .fab.plain img { border-radius: 0; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.55)); }
 .fab:active { transform: scale(0.92); }
 .tab[aria-selected="true"]::before { content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 24px; border-top: 3px solid var(--accent); border-radius: 3px; }
+/* Desktop adaptive mode: same app, wider canvas — multi-column grids,
+   roomier hero + forms, real top-clearance nav. Mobile (<900px) untouched. */
 @media (min-width: 900px) {
-  body { padding: 24px 0; }
-  .phone { border-radius: 28px; overflow: hidden; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7); border: 1px solid var(--line); }
-  .tabbar { border-radius: 0 0 28px 28px; }
+  .phone { max-width: 1060px; }
+  .statusbar { display: none; }
+  .pages { padding: 26px 30px 120px; }
+  .hero { padding: 42px 38px 38px; }
+  .hero-giant { font-size: clamp(2.5rem, 5vw, 4.2rem); }
+  .hero-sub { max-width: 62ch; }
+  .cellgrid { grid-template-columns: repeat(3, 1fr); }
+  .cellgrid .svc:last-child:nth-child(3n+1) { grid-column: span 3; }
+  /* Photo/video sliders stay compact + centered so 9:16 media never turns giant. */
+  .slider { max-width: 640px; margin-left: auto; margin-right: auto; }
+  /* Quote wizard + support forms: two columns, full-width rows stay full. */
+  .qstep { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; align-items: start; }
+  .qstep > .subhead, .qstep > .qnav, .qstep > .hint, .qstep > p,
+  .qstep > small.muted, .qstep > span.error-msg { grid-column: 1 / -1; }
+  /* Track/Dev menu cards: two across. */
+  #devMenuGroupEl .cell.col, #myRequestsGroupEl .cell.col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  #devMenuGroupEl .menucard, #myRequestsGroupEl .menucard { margin-top: 0; }
+  #myRequestsGroupEl .cell.col .row { grid-column: 1 / -1; margin-top: 2px; }
+  /* Dialogs breathe a little wider on desktop. */
+  .certback .certcard { max-width: 600px; }
+  /* Bottom nav follows the wider shell, icon beside label like a desktop nav. */
+  .tabbar { max-width: 1060px; }
+  .tab { flex-direction: row; gap: 8px; font-size: 0.8rem; padding: 10px 0 8px; }
+  .fabdock { right: max(14px, calc(50% - 516px)); }
 }
 /* Certify warranty dialog (developer): serial + product/service + duration, live countdown. */
 .certback { position: fixed; inset: 0; z-index: 10002; background: rgba(5,8,12,0.72); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -403,6 +426,7 @@ button.googlebtn img { width: 18px; height: 18px; border-radius: 50%; }
 .arow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .arow .sz { flex: 1; min-width: 0; box-sizing: border-box; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }
 .arow select.sz option, .arow select.un option { background: #17171c; }
+.arow select.sz { padding: 10px 4px 10px 8px; }
 .arow .un { flex: 0 0 64px; box-sizing: border-box; padding: 10px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }
 .arow .uchip { border-style: dashed; color: var(--sub); font-weight: 700; text-align: center; font-size: 0.85rem; }
 .arow .hr { flex: 0 0 78px; min-width: 0; box-sizing: border-box; padding: 10px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: inherit; font: inherit; }

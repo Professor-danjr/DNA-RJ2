@@ -21,7 +21,7 @@ const gotoTab = (pageId) => {
 let cfg = loadConfig();
 let myEmail = null; // signed-in account email (set by refreshAuth)
 let lastMine = { quotes: [], tickets: [] }; // latest listMine snapshot (for owned-record presence)
-const APP_VERSION = "v103";
+const APP_VERSION = "v105";
 
 // Developer accounts: these emails see the Process section on any device.
 // (?admin=1 in the URL or 5 taps on the avatar also unlocks it on one device.)
@@ -1252,7 +1252,7 @@ async function boot() {
   }
   function applUnitHTML(def, i, u) {
     const size = def.size === "preset"
-      ? `<select class="sz" data-uv="${def.key}" data-ui="${i}" aria-label="${esc(def.label)} size"><option value="">HP…</option>${def.sizes.map((z) => `<option value="${z}"${u.v === z ? " selected" : ""}>${z} HP</option>`).join("")}</select>`
+      ? `<select class="sz" data-uv="${def.key}" data-ui="${i}" aria-label="${esc(def.label)} size"><option value="">Select HP</option>${def.sizes.map((z) => `<option value="${z}"${u.v === z ? " selected" : ""}>${z} HP</option>`).join("")}</select>`
       : `<input class="sz" type="number" min="0" step="any" inputmode="decimal" data-uv="${def.key}" data-ui="${i}" value="${esc(u.v || "")}" placeholder="${def.unit === "HP" ? "HP" : "Watts"}${def.ph ? ", e.g. " + def.ph : ""}" aria-label="${esc(def.label)} size" />`;
     const unit = def.unit === "both"
       ? `<select class="un" data-uu="${def.key}" data-ui="${i}" aria-label="Unit"><option value="W"${u.u !== "HP" ? " selected" : ""}>W</option><option value="HP"${u.u === "HP" ? " selected" : ""}>HP</option></select>`
